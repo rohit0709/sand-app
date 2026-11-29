@@ -1,0 +1,2 @@
+Cycle start time,Cycle end time,Cycle timezone,Workout start time,Workout end time,Duration (min),Activity name,Activity Strain,Energy burned (cal),Max HR (bpm),Average HR (bpm),HR Zone 1 %,HR Zone 2 %,HR Zone 3 %,HR Zone 4 %,HR Zone 5 %,GPS enabled
+2026-01-02 23:30:00,2026-01-03 23:10:00,UTC+05:30,2026-01-03 20:00:00,2026-01-03 21:05:00,65,Jiu Jitsu,11.8,700.0,182,141,20,30,30,15,5,false

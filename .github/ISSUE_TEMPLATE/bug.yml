@@ -1,0 +1,44 @@
+name: Bug
+description: Something broke, froze, or looks wrong on screen.
+labels: ["bug", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Issues are public.** Don't attach your database, exports, strap logs, or screenshots that show your real health numbers. A screenshot of a layout problem is fine if you cover the numbers.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: "1. Open Sleep\n2. Pull to sync\n3. ..."
+  - type: dropdown
+    id: strap
+    attributes:
+      label: Strap
+      options: ["WHOOP 4.0", "WHOOP 5.0", "No strap / not about the strap"]
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: iPhone model and iOS version
+      placeholder: iPhone 15, iOS 26.1
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: SAND version or commit
+      description: The commit you built from (git log -1 --oneline), if you know it.
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often?
+      options: ["Every time", "Sometimes", "Once"]

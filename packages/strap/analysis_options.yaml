@@ -1,0 +1,2 @@
+# Lints for SAND's strap package.
+include: package:lints/recommended.yaml

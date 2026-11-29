@@ -1,0 +1,13 @@
+name: training_os_workspace
+publish_to: none
+
+environment:
+  sdk: ^3.9.0
+
+workspace:
+  - packages/model
+  - packages/store
+  - packages/importers
+  - packages/metrics
+  - packages/strap
+  - app

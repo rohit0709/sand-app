@@ -1,0 +1,31 @@
+/// Training OS metrics. Specs and evidence: docs/metrics/.
+library;
+
+export 'src/second.dart';
+export 'src/sky.dart';
+export 'src/beats.dart';
+export 'src/hrv.dart';
+export 'src/resting_hr.dart';
+export 'src/baseline.dart';
+export 'src/sleep.dart';
+export 'src/sleep_details.dart';
+export 'src/breathing.dart';
+export 'src/reserve.dart';
+export 'src/energy.dart';
+export 'src/fitness.dart';
+export 'src/activity.dart';
+export 'src/recognition.dart';
+export 'src/outings.dart';
+export 'src/nutrition.dart';
+export 'src/stages.dart';
+export 'src/skin_temp.dart';
+export 'src/stress.dart';
+export 'src/daytime.dart';
+export 'src/training.dart';
+export 'src/run.dart';
+export 'src/performance.dart';
+export 'src/bjj.dart';
+export 'src/route.dart';
+export 'src/motion_cnn.dart';
+export 'src/motion_windows.dart';
+export 'src/capture_trigger.dart';

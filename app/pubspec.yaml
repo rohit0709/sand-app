@@ -1,0 +1,65 @@
+name: training_os
+description: "SAND: sleep, activity, nutrition, data. Personal training analytics, planning and logging."
+publish_to: 'none'
+version: 0.1.0+1
+resolution: workspace
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  model:
+    path: ../packages/model
+  store:
+    path: ../packages/store
+  importers:
+    path: ../packages/importers
+  metrics:
+    path: ../packages/metrics
+  strap:
+    path: ../packages/strap
+  drift: ^2.35.2
+  drift_flutter: ^0.3.1
+  file_picker: ^13.1.0
+  flutter_blue_plus: ^1.36.8
+  path_provider: ^2.1.6
+  shared_preferences: ^2.5.6
+  url_launcher: ^6.3.1
+  geolocator: ^13.0.2
+  flutter_map: ^8.1.1
+  latlong2: ^0.9.1
+  share_plus: ^13.3.1
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/brand/
+    - assets/data/
+    - assets/programs/
+    - assets/models/
+  shaders:
+    - shaders/tide.frag
+  fonts:
+    # Geist and Geist Mono (SIL OFL 1.1), variable weight. See assets/fonts/OFL-Geist.txt.
+    - family: Geist
+      fonts:
+        - asset: assets/fonts/Geist.ttf
+    - family: GeistMono
+      fonts:
+        - asset: assets/fonts/GeistMono.ttf
+    # Phosphor icons (MIT). See assets/fonts/Phosphor-LICENSE.txt; used through design/sand_icons.dart.
+    - family: SandIconsLight
+      fonts:
+        - asset: assets/fonts/Phosphor-Light.ttf
+    - family: SandIconsBold
+      fonts:
+        - asset: assets/fonts/Phosphor-Bold.ttf
+    - family: SandIconsFill
+      fonts:
+        - asset: assets/fonts/Phosphor-Fill.ttf

@@ -1,0 +1,21 @@
+name: store
+description: Local database for Training OS (drift). Runs on every platform including web.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  archive: ^4.0.0
+  drift: ^2.35.2
+  model:
+    path: ../model
+  strap:
+    path: ../strap
+dev_dependencies:
+  build_runner: ^2.16.1
+  drift_dev: ^2.35.1
+  lints: ^6.1.0
+  test: ^1.25.0

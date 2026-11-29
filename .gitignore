@@ -1,0 +1,37 @@
+# Personal data and third-party reference code: never commit
+reference/
+/data/
+*.sqlite
+*.db
+*.csv
+!packages/**/test/fixtures/*.csv
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.iml
+
+# Dart / Flutter
+.dart_tool/
+.packages
+build/
+pubspec_overrides.yaml
+.flutter-plugins
+.flutter-plugins-dependencies
+coverage/
+
+# Python research
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+
+# Your own programs, converted from your spreadsheets: bundled into your build, never committed.
+app/assets/programs/*.json
+
+# The trained wrist-motion model, copied from ~/sand-data/models/: bundled into your build, never committed.
+app/assets/models/*.json
+
+# Flutter regenerates these per machine; they hold local paths
+**/Flutter/ephemeral/
+**/flutter/ephemeral/

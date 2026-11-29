@@ -1,0 +1,16 @@
+name: importers
+description: Importers that turn exported files (WHOOP CSV first) into Training OS records. Pure Dart.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  model:
+    path: ../model
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

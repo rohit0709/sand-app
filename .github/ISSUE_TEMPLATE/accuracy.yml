@@ -1,0 +1,40 @@
+name: A number looks wrong
+description: Sleep, HRV, heart rate, Load, Reserve or another number doesn't match what you expected.
+labels: ["accuracy", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        These reports are how SAND's numbers get better. **Issues are public:** describe what you saw in words and numbers, and leave out anything you'd rather keep private. Don't attach databases, exports or strap logs.
+  - type: dropdown
+    id: metric
+    attributes:
+      label: Which number?
+      options: ["Sleep times (fell asleep / woke)", "Sleep stages", "HRV", "Resting heart rate", "Load", "Reserve or Overnight refill", "Activity detected (or missed)", "Calories or nutrition", "Other"]
+    validations:
+      required: true
+  - type: input
+    id: date
+    attributes:
+      label: Which day or night?
+      placeholder: night of 18 Nov
+  - type: textarea
+    id: values
+    attributes:
+      label: What SAND said, and what you expected
+      description: Include the reference if you have one (WHOOP app, another device, your own notes). Rounding is fine.
+      placeholder: "SAND: asleep 23:40 to 06:10 (6 h 30 m)\nWHOOP app: 23:05 to 06:15\nMe: I went to bed about 23:00"
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything unusual that day?
+      description: Strap loose or off for a while, late training, alcohol, illness, travel, a nap.
+  - type: dropdown
+    id: strap
+    attributes:
+      label: Strap
+      options: ["WHOOP 4.0", "WHOOP 5.0"]
+    validations:
+      required: true

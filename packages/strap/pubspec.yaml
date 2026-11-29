@@ -1,0 +1,12 @@
+name: strap
+description: SAND's own WHOOP 4.0 and 5.0 strap protocol (framing, commands, record decoding). Pure Dart, no dependencies. Written from docs/devices/whoop-protocol.md.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.9.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

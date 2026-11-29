@@ -1,0 +1,3 @@
+Cycle start time,Cycle end time,Cycle timezone,Recovery score %,Resting heart rate (bpm),Heart rate variability (ms),Skin temp (celsius),Blood oxygen %,Day Strain,Energy burned (cal),Max HR (bpm),Average HR (bpm),Sleep onset,Wake onset,Sleep performance %,Respiratory rate (rpm),Asleep duration (min),In bed duration (min),Light sleep duration (min),Deep (SWS) duration (min),REM duration (min),Awake duration (min),Sleep need (min),Sleep debt (min),Sleep efficiency %,Sleep consistency %
+2026-01-02 23:30:00,2026-01-03 23:10:00,UTC+05:30,66,55,80,35.1,96.0,12.4,2400,175,80,2026-01-02 23:30:00,2026-01-03 07:15:00,90,14.1,420,465,200,100,120,45,470,20,90,85
+2026-01-02 00:45:00,2026-01-02 23:30:00,UTC-04:00,,,,,,8.0,2000,150,75,,,,,,,,,,,,,,

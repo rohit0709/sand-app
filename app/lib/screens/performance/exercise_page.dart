@@ -7,6 +7,7 @@ import 'package:store/store.dart';
 import '../../data/clock.dart';
 import '../../data/database.dart';
 import '../../data/exercises.dart';
+import '../../data/lift_units.dart';
 import '../../data/training.dart';
 import '../../design/analytics.dart';
 import '../../design/components.dart' show BackLabel, Segmented, thousands;
@@ -20,7 +21,11 @@ const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 
 DateTime _day(DateTime t) => DateTime(t.year, t.month, t.day);
 DateTime _monday(DateTime t) => _day(t).subtract(Duration(days: t.weekday - 1));
 String _date(DateTime t) => '${t.day} ${_months[t.month - 1]}';
-String _kg(double v) => v % 1 == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+/// [kg] in the weights unit, for reading: "62.5 kg", "135 lb".
+String _w(double kg) => liftUnits.value.words(kg);
+
+/// [kg] in the weights unit, whole: "140 kg", "310 lb".
+String _wr(double kg) => '${liftUnits.value.show(kg).round()} ${liftUnits.value.label}';
 
 /// One day's work on one exercise: what the lifting pages call a session.
 class LiftSession {
@@ -118,7 +123,7 @@ Future<_ExerciseData> _load(AppDatabase db, String id, String? name) async {
       if (item.exerciseId != id) continue;
       final t = await targetToday(db, item, due.program, today);
       if (t?.kg == null) continue;
-      next = t!.reps == null ? '${_kg(t.kg!)} kg' : '${_kg(t.kg!)} kg × ${t.reps}';
+      next = t!.reps == null ? _w(t.kg!) : '${_w(t.kg!)} × ${t.reps}';
       break;
     }
     if (next != null) break;
@@ -188,30 +193,34 @@ class _ExercisePageState extends State<ExercisePage> {
       case LiftStatus.rising when change != null && change >= 0.5:
         final weeks = math.max(1, (trend.perSession.last.$1.difference(trend.perSession.first.$1).inDays / 7).round());
         final per = change / weeks;
-        story = 'Up ${change.round()} kg in 12 weeks, about ${per < 10 ? per.toStringAsFixed(1) : per.round()} kg a week, and still rising.';
+        final u = liftUnits.value, perU = u.show(per);
+        story = 'Up ${_wr(change)} in 12 weeks, about ${perU < 10 ? perU.toStringAsFixed(1) : perU.round()} ${u.label} a week, and still rising.';
       case LiftStatus.stuck:
-        story = 'Stuck at ${(best ?? latest?.estimate ?? 0).round()} kg for ${trend.stuckWeeks} weeks.';
+        story = 'Stuck at ${_wr(best ?? latest?.estimate ?? 0)} for ${trend.stuckWeeks} weeks.';
       case LiftStatus.down when best != null && latest != null:
-        story = 'Down ${(best - trend.perSession.last.$2).round()} kg from your best.';
+        story = 'Down ${_wr(best - trend.perSession.last.$2)} from your best.';
       default:
-        story = withEst.length < 3 ? 'A few more sessions and the trend shows.' : 'Holding steady around ${(latest?.estimate ?? 0).round()} kg.';
+        story = withEst.length < 3 ? 'A few more sessions and the trend shows.' : 'Holding steady around ${_wr(latest?.estimate ?? 0)}.';
     }
 
     String word = '';
     Color? wordColor;
     if (latest != null && latest.record && inRange.isNotEmpty) {
       final first = inRange.firstWhere((s) => s.estimate != null, orElse: () => latest);
-      final up = (latest.estimate! - first.estimate!).round();
+      final up = liftUnits.value.show(latest.estimate! - first.estimate!).round();
       word = '${up > 0 ? '↑ $up since ${_months[first.day.month - 1]} · ' : ''}PR';
       wordColor = c.positive;
     }
 
     // Chart values per mode.
-    double? value(LiftSession s) => switch (_mode) {
-          0 => s.estimate,
-          1 => s.top.kg,
-          _ => s.volume,
-        };
+    double? value(LiftSession s) {
+      final kg = switch (_mode) {
+        0 => s.estimate,
+        1 => s.top.kg,
+        _ => s.volume,
+      };
+      return kg == null ? null : liftUnits.value.show(kg);
+    }
     final pts = [for (final s in shown) if (value(s) != null) (s.day, value(s)!, s.record)];
 
     // Weekly volume, 12 weeks.
@@ -234,7 +243,7 @@ class _ExercisePageState extends State<ExercisePage> {
     final newest = sessions.reversed.toList();
     Widget sessionRow(LiftSession s) => SandRow(
           title: _date(s.day),
-          subtitle: '${_kg(s.top.kg)} kg × ${s.top.reps} top · ${s.sets} ${s.sets == 1 ? 'set' : 'sets'}, ${thousands(s.volume.round())} kg',
+          subtitle: '${_w(s.top.kg)} × ${s.top.reps} top · ${s.sets} ${s.sets == 1 ? 'set' : 'sets'}, ${thousands(liftUnits.value.show(s.volume).round())} ${liftUnits.value.label}',
           value: s.estimate == null ? null : '${s.estimate!.round()}${s.record ? ' · PR' : ''}',
           valueColor: s.record ? c.positive : null,
           onTap: () => openPage(context, SessionSummaryScreen(sessionId: s.sessionId)),
@@ -243,7 +252,7 @@ class _ExercisePageState extends State<ExercisePage> {
     return [
       ReadingHero(
         eyebrow: d.name,
-        value: latest == null ? Quantity.of('–') : Quantity.of('${latest.estimate!.round()}', 'kg'),
+        value: latest == null ? Quantity.of('–') : Quantity.of('${liftUnits.value.show(latest.estimate!).round()}', liftUnits.value.label),
         color: c.strain,
         detail: 'estimated 1-rep max',
         story: d.next == null ? story : "$story The plan's next step is ${d.next}.",
@@ -262,7 +271,7 @@ class _ExercisePageState extends State<ExercisePage> {
               height: 140,
               child: CustomPaint(
                 size: Size.infinite,
-                painter: _DotChart(pts, c, unit: _mode == 2 ? '' : ' kg'),
+                painter: _DotChart(pts, c, unit: _mode == 2 ? '' : ' ${liftUnits.value.label}'),
               ),
             ),
       const SandSectionTitle('Best at 1, 3, 5 and 8 reps'),
@@ -316,7 +325,7 @@ class _RepBest extends StatelessWidget {
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text('${_kg(best!.$1)} kg', style: SandType.headline.copyWith(color: c.text)),
+            child: Text(_w(best!.$1), style: SandType.headline.copyWith(color: c.text)),
           ),
           Text(_date(best!.$2), style: SandType.footnote.copyWith(color: c.textTertiary)),
         ],

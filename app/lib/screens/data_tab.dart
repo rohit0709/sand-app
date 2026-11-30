@@ -4,6 +4,7 @@ import 'package:store/store.dart';
 
 import '../data/clock.dart';
 import '../data/days.dart';
+import '../data/lift_units.dart';
 import '../data/database.dart';
 import '../data/nightly.dart';
 import '../data/performance_data.dart';
@@ -572,7 +573,7 @@ class _LiftRow extends StatelessWidget {
         const SizedBox(width: Gap.s12),
         SizedBox(
           width: 64,
-          child: Text('${l.current.round()} kg',
+          child: Text('${liftUnits.value.show(l.current).round()} ${liftUnits.value.label}',
               textAlign: TextAlign.right,
               style: SandType.subhead.copyWith(color: c.text, fontFeatures: const [FontFeature.tabularFigures()])),
         ),

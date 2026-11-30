@@ -4,6 +4,7 @@ import 'package:metrics/metrics.dart';
 import 'package:store/store.dart';
 
 import 'exercises.dart';
+import 'lift_units.dart';
 import 'training.dart';
 
 /// What the Data tab shows about your sports over a period. Measures follow
@@ -188,7 +189,7 @@ Future<PerformanceData> _compute(AppDatabase db, List<TrainingSessionRow> all, D
     lifting = SportSummary(sport: 'lift', sessions: liftSessions, lifts: lines);
   }
   for (final e in byEx.entries) {
-    collect('lift', lib.byId[e.key]?.name ?? e.key, _sessionBests(e.value), (v) => '${v.round()} kg', lowerBetter: false);
+    collect('lift', lib.byId[e.key]?.name ?? e.key, _sessionBests(e.value), (v) => '${liftUnits.value.show(v).round()} ${liftUnits.value.label}', lowerBetter: false);
   }
 
   // ── BJJ ──

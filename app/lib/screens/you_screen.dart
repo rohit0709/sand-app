@@ -7,6 +7,7 @@ import 'package:store/store.dart';
 import '../app.dart' show appearance;
 import '../data/clock.dart';
 import '../data/database.dart';
+import '../data/lift_units.dart';
 import '../data/openstrap_check.dart';
 import '../data/profile.dart';
 import '../data/today_data.dart';
@@ -31,6 +32,7 @@ import 'strap_entry.dart';
 import 'strap_lead.dart';
 import 'tab_common.dart' show openPage;
 import 'training/common.dart' show showSandSheet;
+import 'training/lift_units_sheet.dart';
 import 'you_export_sheet.dart';
 
 /// The version shown in About; keep in step with pubspec.yaml (`0.1.0+1`).
@@ -99,6 +101,13 @@ class _YouScreenState extends State<YouScreen> {
                 onTap: () => openPage(context, const BackLabel('You', child: PlacesScreen())),
               );
             },
+          ),
+        ]),
+        const SandSectionTitle('Training', top: Gap.s32),
+        SandGroup(divided: false, children: [
+          ValueListenableBuilder<LiftUnits>(
+            valueListenable: liftUnits,
+            builder: (context, l, _) => SandRow(title: 'Weights', value: liftUnitsValue(l), onTap: () => showLiftUnits(context)),
           ),
         ]),
         const SandSectionTitle('Notifications', top: Gap.s32),

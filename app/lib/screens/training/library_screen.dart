@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/database.dart';
 import '../../data/exercises.dart';
+import '../../data/lift_units.dart';
 import '../../data/training.dart';
 import '../../design/analytics.dart';
 import '../../design/components.dart';
@@ -180,7 +181,7 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
       final v = s.estimate;
       if (v != null && v > (byDay[d] ?? 0)) byDay[d] = v;
     }
-    final pts = [for (final d in byDay.keys.toList()..sort()) TrendPoint(d, byDay[d])];
+    final pts = [for (final d in byDay.keys.toList()..sort()) TrendPoint(d, byDay[d] == null ? null : liftUnits.value.show(byDay[d]!))];
     return ReadingPage(
       children: [
         ReadingHero(
@@ -200,7 +201,7 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
           const SizedBox(height: Gap.s24),
           ChartFrame(
             title: 'Estimated one-rep max',
-            builder: (onReadout) => TrendChart(points: pts, color: c.strain, decimals: 1, unit: ' kg', onReadout: onReadout),
+            builder: (onReadout) => TrendChart(points: pts, color: c.strain, decimals: 1, unit: ' ${liftUnits.value.label}', onReadout: onReadout),
           ),
         ],
         if (rec.repMax.isNotEmpty) ...[
@@ -209,7 +210,7 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
             columns: const [('Reps', false), ('Heaviest', true), ('When', true)],
             rows: [
               for (final r in rec.repMax.keys.toList()..sort())
-                ['$r', '${rec.repMax[r]!.$1.toStringAsFixed(1)} kg', '${rec.repMax[r]!.$2.day}/${rec.repMax[r]!.$2.month}'],
+                ['$r', liftUnits.value.words(rec.repMax[r]!.$1), '${rec.repMax[r]!.$2.day}/${rec.repMax[r]!.$2.month}'],
             ],
           ),
         ],

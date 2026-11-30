@@ -24,6 +24,20 @@ const kKettlebells = <double>[4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 3
 
 enum WeightShape { hex, bell }
 
+/// [v] in [unit] as kg, for sizing the drawings: a 45 lb plate is drawn as
+/// big as a 20 kg one.
+double _asKg(double v, String unit) => unit == 'lb' ? v * 0.45359237 : v;
+
+/// The index of the value in [values] closest to [v] (a weight logged in the
+/// other unit, or on other steps, still lands somewhere).
+int _nearest(List<double> values, double v) {
+  var best = 0;
+  for (var i = 1; i < values.length; i++) {
+    if ((values[i] - v).abs() < (values[best] - v).abs()) best = i;
+  }
+  return best;
+}
+
 /// "25", "2.5", "1.25".
 String _kg(double v) {
   if (v % 1 == 0) return v.toStringAsFixed(0);
@@ -181,8 +195,11 @@ const _bumpTime = Duration(milliseconds: 300);
 const _overshoot = Cubic(0.22, 1.0, 0.36, 1.1);
 
 class _Plate {
-  _Plate(this.kg, this.born);
+  _Plate(this.kg, this.born, this.size);
   final double kg;
+
+  /// [kg] as kg, which sets how big it is drawn.
+  final double size;
   final Duration? born; // null: already in place
   Duration? died;
   double x0 = 128;
@@ -190,8 +207,10 @@ class _Plate {
 
 /// The bar in perspective with the plates on one sleeve.
 class BarLoad extends StatefulWidget {
-  const BarLoad({super.key, required this.bar, required this.perSide, required this.onBarTap, required this.onTakeOff});
+  const BarLoad({super.key, required this.bar, required this.perSide, required this.onBarTap, required this.onTakeOff, this.unit = 'kg'});
 
+  /// Weights are in [unit], 'kg' or 'lb'.
+  final String unit;
   final double bar;
   final List<double> perSide;
   final VoidCallback onBarTap;
@@ -237,12 +256,12 @@ class _BarLoadState extends State<BarLoad> with SingleTickerProviderStateMixin {
       instant ? _plates.remove(alive[j]) : alive[j].died = _now.value;
     }
     for (var j = i; j < next.length; j++) {
-      _plates.add(_Plate(next[j], instant ? null : _now.value));
+      _plates.add(_Plate(next[j], instant ? null : _now.value, _asKg(next[j], widget.unit)));
     }
     var x = 128.0;
     for (final p in _plates.where((p) => p.died == null)) {
       p.x0 = x;
-      x += _thick(p.kg) + 1;
+      x += _thick(p.size) + 1;
     }
     _outerX = x - 1;
     if (_plates.any((p) => p.died != null || p.born != null) && !_ticker.isActive) {
@@ -270,8 +289,11 @@ class _BarLoadState extends State<BarLoad> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final c = context.signal;
-    final line = widget.perSide.isEmpty ? 'Empty bar' : '${widget.perSide.map(_kg).join(' + ')} each side';
-    final label = 'Bar ${_kg(widget.bar)} kg with ${widget.perSide.isEmpty ? 'no plates' : '${widget.perSide.map(_kg).join(' + ')} each side'}';
+    // A bar of 0 is a plate-loaded machine: only the plates count.
+    final sled = widget.bar == 0;
+    final barText = sled ? 'Plates only' : 'Bar ${_kg(widget.bar)} ${widget.unit}';
+    final line = widget.perSide.isEmpty ? (sled ? 'No plates' : 'Empty bar') : '${widget.perSide.map(_kg).join(' + ')} each side';
+    final label = '$barText with ${widget.perSide.isEmpty ? 'no plates' : '${widget.perSide.map(_kg).join(' + ')} each side'}';
     final pal = _Pal.of(context);
     return LayoutBuilder(
       builder: (context, box) {
@@ -294,7 +316,7 @@ class _BarLoadState extends State<BarLoad> with SingleTickerProviderStateMixin {
                   Positioned.fill(
                     child: CustomPaint(painter: _BarPainter(plates: _plates, now: _now, pal: pal, outerX: _outerX)),
                   ),
-                  Positioned(left: 6 * s, top: (_cy + 16) * s, child: Text('Bar ${_kg(widget.bar)} kg', style: SignalType.caption.copyWith(color: c.textTertiary))),
+                  Positioned(left: 6 * s, top: (_cy + 16) * s, child: Text(barText, style: SignalType.caption.copyWith(color: c.textTertiary))),
                   Positioned(right: 0, bottom: 0, child: Text(line, style: SignalType.caption.copyWith(color: c.textSecondary))),
                 ],
               ),
@@ -323,7 +345,7 @@ class _BarPainter extends CustomPainter {
 
     var maxR = 23.0;
     for (final p in plates) {
-      maxR = math.max(maxR, _radius(p.kg));
+      maxR = math.max(maxR, _radius(p.size));
     }
     _shadow(c, pal, Offset(_sleeveEnd / 2, _cy + maxR + 4), _sleeveEnd * 0.46);
 
@@ -349,7 +371,7 @@ class _BarPainter extends CustomPainter {
       }
       double? next;
       final i = alive.indexOf(p);
-      if (i >= 0 && i + 1 < alive.length) next = alive[i + 1].kg;
+      if (i >= 0 && i + 1 < alive.length) next = alive[i + 1].size;
       if (alpha < 1) c.saveLayer(null, Paint()..color = Color.fromRGBO(255, 255, 255, alpha));
       c.save();
       c.translate(dx, 0);
@@ -364,9 +386,9 @@ class _BarPainter extends CustomPainter {
   }
 
   void _drawPlate(Canvas c, _Plate p, double? nextKg) {
-    final r = _radius(p.kg);
+    final r = _radius(p.size);
     final x0 = p.x0;
-    final x1 = x0 + _thick(p.kg);
+    final x1 = x0 + _thick(p.size);
     c.drawPath(_side(x0, x1, _cy, r), _vertical(_cy, r, _bandStops, _bandAt));
     c.drawPath(_side(x0, x1, _cy, r), Paint()..style = PaintingStyle.stroke..strokeWidth = 0.8..color = _faceEdge);
     _plateFace(c, x1, _cy, r);
@@ -378,7 +400,7 @@ class _BarPainter extends CustomPainter {
       final rn = _radius(nextKg);
       if (rn < 0.82 * r) {
         _stamp(c, label, Offset(x1, _cy - (rn + 0.48 * (r - rn))), math.min(15, 0.5 * (r - rn)) * 1.4);
-      } else if (_thick(p.kg) >= 11) {
+      } else if (_thick(p.size) >= 11) {
         c.save();
         c.translate((x0 + x1) / 2, _cy);
         c.rotate(-math.pi / 2);
@@ -396,10 +418,13 @@ class _BarPainter extends CustomPainter {
 
 /// Face-on iron plates in a scrolling row. A tap adds a pair.
 class PlateRack extends StatelessWidget {
-  const PlateRack({super.key, required this.onAdd, this.plates = const [25, 20, 15, 10, 5, 2.5, 1.25]});
+  const PlateRack({super.key, required this.onAdd, this.plates = const [25, 20, 15, 10, 5, 2.5, 1.25], this.unit = 'kg'});
 
   final ValueChanged<double> onAdd;
   final List<double> plates;
+
+  /// [plates] are in [unit], 'kg' or 'lb'.
+  final String unit;
 
   static const _w = 80.0;
   static const _gap = 2.0;
@@ -416,10 +441,10 @@ class PlateRack extends StatelessWidget {
         separatorBuilder: (_, _) => const SizedBox(width: _gap),
         itemBuilder: (context, i) {
           final kg = plates[i];
-          final r = _rackRadius(kg);
+          final r = _rackRadius(_asKg(kg, unit));
           final size = r >= 33 ? 20.0 : (r >= 26 ? 16.0 : 13.0);
           return Semantics(
-            label: 'Add ${_kg(kg)} kg each side',
+            label: 'Add ${_kg(kg)} $unit each side',
             button: true,
             excludeSemantics: true,
             child: GestureDetector(
@@ -435,7 +460,7 @@ class PlateRack extends StatelessWidget {
                     Transform.translate(offset: Offset(0, -0.22 * r), child: Text(_kg(kg), style: _geist(size, 700, color: _ironNumber))),
                     Transform.translate(
                       offset: Offset(0, 0.5 * r),
-                      child: Text('KG', style: _geist(9, 600, color: _ironNumber.withValues(alpha: 0.6), tracking: 1)),
+                      child: Text(unit.toUpperCase(), style: _geist(9, 600, color: _ironNumber.withValues(alpha: 0.6), tracking: 1)),
                     ),
                   ],
                 ),
@@ -505,35 +530,38 @@ class _BumpState extends State<_Bump> with SingleTickerProviderStateMixin {
 }
 
 class DumbbellPicture extends StatelessWidget {
-  const DumbbellPicture({super.key, required this.kg});
+  const DumbbellPicture({super.key, required this.kg, this.unit = 'kg'});
   final double kg;
+
+  /// [kg] is in [unit], 'kg' or 'lb'.
+  final String unit;
 
   @override
   Widget build(BuildContext context) {
     final pal = _Pal.of(context);
     return Semantics(
-      label: 'Dumbbell ${_kg(kg)} kg',
+      label: 'Dumbbell ${_kg(kg)} $unit',
       image: true,
       excludeSemantics: true,
       child: _Bump(
         value: kg,
-        child: AspectRatio(aspectRatio: 361 / 168, child: CustomPaint(painter: _DumbbellPainter(kg, pal))),
+        child: AspectRatio(aspectRatio: 361 / 168, child: CustomPaint(painter: _DumbbellPainter(kg, pal, _asKg(kg, unit)))),
       ),
     );
   }
 }
 
 class _DumbbellPainter extends CustomPainter {
-  _DumbbellPainter(this.kg, this.pal);
-  final double kg;
+  _DumbbellPainter(this.kg, this.pal, this.drawn);
+  final double kg, drawn;
   final _Pal pal;
 
   @override
   void paint(Canvas c, Size size) {
     c.scale(size.width / 361);
     const cy = 84.0;
-    final r = 30 + 0.75 * kg;
-    final t = 28 + 0.5 * kg;
+    final r = 30 + 0.75 * drawn;
+    final t = 28 + 0.5 * drawn;
     const h0 = 180.5 - 42;
     const h1 = 180.5 + 42;
     _shadow(c, pal, Offset(180.5, cy + r + 2), (h1 - h0) / 2 + t + 10);
@@ -553,33 +581,36 @@ class _DumbbellPainter extends CustomPainter {
 }
 
 class KettlebellPicture extends StatelessWidget {
-  const KettlebellPicture({super.key, required this.kg});
+  const KettlebellPicture({super.key, required this.kg, this.unit = 'kg'});
   final double kg;
+
+  /// [kg] is in [unit], 'kg' or 'lb'.
+  final String unit;
 
   @override
   Widget build(BuildContext context) {
     final pal = _Pal.of(context);
     return Semantics(
-      label: 'Kettlebell ${_kg(kg)} kg',
+      label: 'Kettlebell ${_kg(kg)} $unit',
       image: true,
       excludeSemantics: true,
       child: _Bump(
         value: kg,
-        child: AspectRatio(aspectRatio: 361 / 168, child: CustomPaint(painter: _KettlebellPainter(kg, pal))),
+        child: AspectRatio(aspectRatio: 361 / 168, child: CustomPaint(painter: _KettlebellPainter(kg, pal, _asKg(kg, unit)))),
       ),
     );
   }
 }
 
 class _KettlebellPainter extends CustomPainter {
-  _KettlebellPainter(this.kg, this.pal);
-  final double kg;
+  _KettlebellPainter(this.kg, this.pal, this.drawn);
+  final double kg, drawn;
   final _Pal pal;
 
   @override
   void paint(Canvas c, Size size) {
     c.scale(size.width / 361);
-    final r = 28 + 0.6 * kg;
+    final r = 28 + 0.6 * drawn;
     final cx = 180.5;
     final cy = 84 + 0.275 * r;
     _shadow(c, pal, Offset(cx, cy + r), r * 0.9);
@@ -615,7 +646,10 @@ class _KettlebellPainter extends CustomPainter {
 
 /// A row of 48 pt tokens (hexagons for dumbbells, bells for kettlebells).
 class WeightPicker extends StatefulWidget {
-  const WeightPicker({super.key, required this.values, required this.value, required this.onPick, required this.shape});
+  const WeightPicker({super.key, required this.values, required this.value, required this.onPick, required this.shape, this.unit = 'kg'});
+
+  /// [values] are in [unit], 'kg' or 'lb'.
+  final String unit;
 
   final List<double> values;
   final double value;
@@ -631,10 +665,7 @@ class _WeightPickerState extends State<WeightPicker> {
   final _scroll = ScrollController();
   bool _placed = false;
 
-  int get _index {
-    final i = widget.values.indexWhere((v) => (v - widget.value).abs() < 1e-6);
-    return i < 0 ? 0 : i;
-  }
+  int get _index => _nearest(widget.values, widget.value);
 
   void _centre({required bool animate}) {
     if (!_scroll.hasClients) return;
@@ -649,7 +680,7 @@ class _WeightPickerState extends State<WeightPicker> {
   @override
   void didUpdateWidget(WeightPicker old) {
     super.didUpdateWidget(old);
-    if (old.value != widget.value) {
+    if (old.value != widget.value || old.unit != widget.unit || old.values.length != widget.values.length) {
       final still = Motion.still(context);
       WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _centre(animate: !still) : null);
     }
@@ -665,6 +696,7 @@ class _WeightPickerState extends State<WeightPicker> {
   Widget build(BuildContext context) {
     final c = context.signal;
     final pal = _Pal.of(context);
+    final picked = _index;
     return LayoutBuilder(
       builder: (context, box) {
         final pad = math.max(0.0, (box.maxWidth - _w) / 2);
@@ -680,11 +712,11 @@ class _WeightPickerState extends State<WeightPicker> {
             padding: EdgeInsets.symmetric(horizontal: pad),
             child: Row(
               children: [
-                for (final v in widget.values)
+                for (final (i, v) in widget.values.indexed)
                   Semantics(
-                    label: '${_kg(v)} kg',
+                    label: '${_kg(v)} ${widget.unit}',
                     button: true,
-                    selected: v == widget.value,
+                    selected: i == picked,
                     excludeSemantics: true,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
@@ -695,8 +727,8 @@ class _WeightPickerState extends State<WeightPicker> {
                         child: Center(
                           child: _Token(
                             shape: widget.shape,
-                            fill: v == widget.value ? c.sand : pal.token,
-                            child: Text(_kg(v), style: _geist(v % 1 == 0 ? 17 : 14, 600, color: v == widget.value ? _pickedText : pal.tokenText)),
+                            fill: i == picked ? c.sand : pal.token,
+                            child: Text(_kg(v), style: _geist(v % 1 == 0 ? 17 : 14, 600, color: i == picked ? _pickedText : pal.tokenText)),
                           ),
                         ),
                       ),
@@ -776,7 +808,10 @@ class _HexPainter extends CustomPainter {
 
 /// A machine's weight stack: tap where the pin goes.
 class PinStack extends StatefulWidget {
-  const PinStack({super.key, required this.step, required this.max, required this.value, required this.onPick});
+  const PinStack({super.key, required this.step, required this.max, required this.value, required this.onPick, this.unit = 'kg'});
+
+  /// [step], [max] and [value] are in [unit], 'kg' or 'lb'.
+  final String unit;
 
   final double step;
   final double max;
@@ -797,18 +832,25 @@ class _PinStackState extends State<PinStack> {
 
   List<double> get _values {
     final n = (widget.max / widget.step + 1e-9).floor();
-    return [for (var i = 1; i <= n; i++) double.parse((i * widget.step).toStringAsFixed(4))];
+    final out = [for (var i = 1; i <= n; i++) double.parse((i * widget.step).toStringAsFixed(4))];
+    // A weight that is not on these steps (set before the stack was, or in
+    // the other unit) still gets its own plate, so the pin and the number
+    // always agree.
+    final v = widget.value;
+    if (v > 0 && !out.any((x) => (x - v).abs() < 1e-6)) {
+      out
+        ..add(v)
+        ..sort();
+    }
+    return out;
   }
 
-  int get _index {
-    final i = _values.indexWhere((v) => (v - widget.value).abs() < 1e-6);
-    return i < 0 ? 0 : i;
-  }
+  int get _index => _nearest(_values, widget.value);
 
   @override
   void didUpdateWidget(PinStack old) {
     super.didUpdateWidget(old);
-    if (old.value != widget.value && _scroll.hasClients) {
+    if ((old.value != widget.value || old.step != widget.step || old.unit != widget.unit) && _scroll.hasClients) {
       final to = (_index * _pitch).clamp(0.0, _scroll.position.maxScrollExtent);
       if (Motion.still(context)) {
         _scroll.jumpTo(to);
@@ -832,7 +874,7 @@ class _PinStackState extends State<PinStack> {
     final idx = _index;
     final still = Motion.still(context);
     return Semantics(
-      label: 'Weight stack, pin at ${_kg(widget.value)} kg',
+      label: 'Weight stack, pin at ${_kg(widget.value)} ${widget.unit}',
       container: true,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -864,7 +906,7 @@ class _PinStackState extends State<PinStack> {
                                   top: _pad + i * _pitch,
                                   height: _row,
                                   child: Semantics(
-                                    label: '${_kg(values[i])} kg',
+                                    label: '${_kg(values[i])} ${widget.unit}',
                                     button: true,
                                     selected: i == idx,
                                     excludeSemantics: true,

@@ -6,6 +6,7 @@ import 'design/sand_symbols.dart';
 import 'data/clock.dart';
 import 'data/database.dart';
 import 'data/profile.dart';
+import 'data/lift_units.dart';
 import 'data/training.dart' show closeStaleSessions;
 import 'screens/opening.dart' show refillShownKey;
 
@@ -30,6 +31,7 @@ Future<void> main() async {
   final db = openAppDatabase();
   closeStaleSessions(db, appNow());
   loadProfile().then((_) => followWeightLog(db));
+  loadLiftUnits();
   loadAppearance().then((_) {
     const theme = String.fromEnvironment('SAND_THEME');
     if (theme.isNotEmpty) appearance.value = theme == 'light' ? ThemeMode.light : ThemeMode.dark;

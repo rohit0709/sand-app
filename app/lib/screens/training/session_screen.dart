@@ -8,7 +8,9 @@ import 'package:store/store.dart';
 import '../../data/clock.dart';
 import '../../data/database.dart';
 import '../../data/exercises.dart';
+import '../../data/lift_units.dart';
 import '../../data/live_session.dart';
+import '../../data/places.dart' show placeAt;
 import '../../data/training.dart';
 import '../../design/analytics.dart';
 import '../../design/charts.dart' show hhmm;
@@ -25,12 +27,20 @@ import '../strap_entry.dart';
 import 'common.dart';
 import 'session_heart.dart';
 import 'library_screen.dart';
+import 'lift_units_sheet.dart';
 import '../../design/sand_motion_nav.dart' show SandRoute;
 
 /// What the exercise is loaded with (docs/design/session-logging.md §3).
 enum _Load { bar, dumbbell, kettlebell, pin, none }
 
-_Load _loadOf(String? equipment) => switch (equipment) {
+/// Machines you load with plates (leg press, hack squat, lever machines):
+/// plates, no pin. The Smith machine has a bar.
+final _plateLoaded = RegExp(r'smith|leg press|hack squat|leverage|t-bar|sled|lying machine squat', caseSensitive: false);
+bool _isSmith(Exercise? ex) => ex != null && ex.equipment == 'machine' && ex.name.toLowerCase().contains('smith');
+bool _isSled(Exercise? ex) => ex != null && ex.equipment == 'machine' && !_isSmith(ex) && _plateLoaded.hasMatch(ex.name);
+
+_Load _loadOf(Exercise? ex) => switch (ex?.equipment) {
+  _ when _isSmith(ex) || _isSled(ex) => _Load.bar,
   'barbell' || 'e-z curl bar' => _Load.bar,
   'dumbbell' => _Load.dumbbell,
   'kettlebells' => _Load.kettlebell,
@@ -38,13 +48,15 @@ _Load _loadOf(String? equipment) => switch (equipment) {
   _ => _Load.none,
 };
 
-String _kgText(double v) => double.parse(v.toStringAsFixed(2)).toString().replaceAll(RegExp(r'\.0$'), '');
+/// The weights setting, read where a weight is shown or picked.
+LiftUnits get _u => liftUnits.value;
 
-/// Plates for one side of [kg] on [bar]: the largest load that can be made at
-/// or below it when [kg] itself cannot.
-List<double> _sides(double kg, double bar) {
-  for (var k = kg; k > bar; k -= 0.25) {
-    final p = platesPerSide(k, bar: bar);
+/// Plates for one side of [w] on [bar] (both in the weights unit), from the
+/// rack's [plates]: the largest load that can be made at or below it when [w]
+/// itself cannot.
+List<double> _sides(double w, double bar, List<double> plates) {
+  for (var k = w; k > bar; k -= 0.25) {
+    final p = platesPerSide(k, bar: bar, plates: plates);
     if (p != null) return p;
   }
   return const [];
@@ -122,6 +134,10 @@ class SessionScreen extends StatefulWidget {
 
 class _SessionScreenState extends State<SessionScreen> {
   TrainingSessionRow? _s;
+
+  /// Where this session is ('p:3', or a ~100 m cell), for machines kept per
+  /// gym. Null when the phone has no visit for it.
+  String? _place;
   ExerciseLibrary? _lib;
   final Map<String, List<LoggedSet>> _history = {};
   final Map<String, List<SetLogRow>> _lastSets = {};
@@ -147,6 +163,11 @@ class _SessionScreenState extends State<SessionScreen> {
   /// they went on. Used while they still add up to the set's weight, so a 10
   /// and a 5 stay two plates instead of becoming one 15.
   final Map<int, List<double>> _loaded = {};
+
+  /// Per card, the pin the add-on plate sits on when it is in (display
+  /// units). Kept, not guessed, so an off-grid pin plus the add-on still
+  /// reads as the add-on.
+  final Map<int, double> _addOnOn = {};
   int? _fixingId;
   _Feedback? _fb;
   _Undo? _undo;
@@ -166,11 +187,23 @@ class _SessionScreenState extends State<SessionScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    liftUnits.addListener(_unitsChanged);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
+  }
+
+  /// Bars and loaded plates were in the old unit or steps: start them afresh.
+  void _unitsChanged() {
+    if (!mounted) return;
+    setState(() {
+      _bars.clear();
+      _loaded.clear();
+    });
+    _publish();
   }
 
   @override
   void dispose() {
+    liftUnits.removeListener(_unitsChanged);
     _tick?.cancel();
     for (final t in _timers) {
       t.cancel();
@@ -194,6 +227,13 @@ class _SessionScreenState extends State<SessionScreen> {
     final db = AppScope.dbOf(context);
     final s = await db.trainingSessionById(widget.sessionId);
     final lib = await ExerciseLibrary.load(db);
+    String? place;
+    if (s != null) {
+      try {
+        final visits = await db.visitsBetween(s.startUtc - 86400, s.startUtc + 1);
+        place = placeAt(s.startUtc, visits, await db.allPlaces())?.place.key;
+      } catch (_) {}
+    }
     if (s?.plannedId != null) {
       final planned = await db.plannedById(s!.plannedId!);
       final program = planned == null ? null : await db.programById(planned.programId);
@@ -208,6 +248,7 @@ class _SessionScreenState extends State<SessionScreen> {
     setState(() {
       _s = s;
       _lib = lib;
+      _place = place;
     });
     _rowsSub = db.watchSetsOf(widget.sessionId).listen((r) {
       if (!mounted) return;
@@ -273,19 +314,21 @@ class _SessionScreenState extends State<SessionScreen> {
     final ex = first.exerciseId == null ? null : _lib?.byId[first.exerciseId!];
     final strength = group.any((r) => r.kg != null || r.reps != null);
     final timed = !strength && group.any((r) => r.seconds != null);
-    var load = strength ? _loadOf(ex?.equipment) : _Load.none;
+    var load = strength ? _loadOf(ex) : _Load.none;
     // A weight on something unknown still needs a way to change it.
     if (load == _Load.none && row?.kg != null) load = _Load.pin;
-    final bar = _bars[first.exerciseId] ?? (ex?.equipment == 'e-z curl bar' ? 10.0 : 20.0);
+    final u = _u;
+    final bar = _isSled(ex) ? 0.0 : _bars[first.exerciseId] ?? u.defaultBar(ez: ex?.equipment == 'e-z curl bar');
     double? kg = row?.kg;
     if (strength) {
-      kg ??= switch (load) {
+      final start = switch (load) {
         _Load.bar => bar,
-        _Load.dumbbell => kDumbbells.first,
-        _Load.kettlebell => kKettlebells.first,
-        _Load.pin => 5.0,
+        _Load.dumbbell => u.dumbbells.first,
+        _Load.kettlebell => u.kettlebells.first,
+        _Load.pin => _stackFor(ex, first.exerciseId).step,
         _Load.none => null,
       };
+      kg ??= start == null ? null : u.toKg(start);
     }
     return _Hand(
       group: group,
@@ -300,17 +343,17 @@ class _SessionScreenState extends State<SessionScreen> {
       timed: timed,
       kg: kg,
       bar: bar,
-      perSide: load == _Load.bar && kg != null ? _plates(first.position, kg, bar) : const [],
+      perSide: load == _Load.bar && kg != null ? _plates(first.position, u.show(kg), bar) : const [],
     );
   }
 
   /// The plates on one side: what was loaded on this card if it still makes
-  /// [kg], otherwise the plates worked out from [kg] (prefilled or set from
-  /// the target chip).
-  List<double> _plates(int position, double kg, double bar) {
+  /// [w], otherwise the plates worked out from [w] (prefilled or set from
+  /// the target chip). In the weights unit.
+  List<double> _plates(int position, double w, double bar) {
     final mine = _loaded[position];
-    if (mine != null && (bar + 2 * mine.fold(0.0, (a, b) => a + b) - kg).abs() < 0.01) return mine;
-    return _sides(kg, bar);
+    if (mine != null && (bar + 2 * mine.fold(0.0, (a, b) => a + b) - w).abs() < 0.01) return mine;
+    return _sides(w, bar, _u.plates);
   }
 
   /// Every earlier set of this exercise: other sessions, and today's done ones.
@@ -336,7 +379,7 @@ class _SessionScreenState extends State<SessionScreen> {
   String _setWhat(SetLogRow r, double? kg) {
     if (r.seconds != null && r.reps == null) return '${r.seconds} s';
     final k = kg ?? r.kg;
-    return [if (k != null) '${_kgText(k)} kg', if (r.reps != null) (k != null ? '× ${r.reps}' : '${r.reps} reps')].join(' ');
+    return [if (k != null) _u.words(k), if (r.reps != null) (k != null ? '× ${r.reps}' : '${r.reps} reps')].join(' ');
   }
 
   String _nextText(_Hand h) {
@@ -400,8 +443,8 @@ class _SessionScreenState extends State<SessionScreen> {
       setsTotal: h.work.length,
       logCurrentSet: () => _log(position, reps: _hand(_group(position)).next?.reps, seconds: _hand(_group(position)).next?.seconds),
       logReps: (n) => _log(position, reps: n),
-      kg: h.strength ? h.kg : null,
-      unit: h.load == _Load.dumbbell ? 'kg each' : 'kg',
+      kg: h.strength && h.kg != null ? _u.show(h.kg!) : null,
+      unit: h.load == _Load.dumbbell ? '${_u.label} each' : _u.label,
       bar: h.load == _Load.bar ? h.bar : null,
       perSide: h.perSide,
       targetReps: row.reps,
@@ -612,12 +655,12 @@ class _SessionScreenState extends State<SessionScreen> {
         return _Feedback(
           position: h.position,
           title: 'New best',
-          sub: 'Est. max ${_kgText(double.parse(e.toStringAsFixed(1)))} kg',
+          sub: 'Est. max ${LiftUnits.number(double.parse(_u.show(e).toStringAsFixed(1)))} ${_u.label}',
           tone: RestTone.best,
           badgeBest: true,
         );
       }
-      final sub = 'Set $number · ${_kgText(kg)} kg × $reps';
+      final sub = 'Set $number · ${_u.words(kg)} × $reps';
       if (lastRow?.reps != null && lastRow?.kg != null) {
         final now = kg * (1 + reps / 30), then = lastRow!.kg! * (1 + lastRow.reps! / 30);
         if (now > then + 1e-9) {
@@ -718,6 +761,7 @@ class _SessionScreenState extends State<SessionScreen> {
   /// Swap or remove the exercise on this card.
   Future<void> _more(_Hand h) async {
     final c = context.signal;
+    final setup = _setup(h);
     final v = await showSandSheet<String>(
       context,
       (sheet) => SandGroup(children: [
@@ -726,6 +770,13 @@ class _SessionScreenState extends State<SessionScreen> {
             title: 'Swap for another',
             leading: SandIconDot(SandIcons.swapOrLoop, color: c.sand, muted: true),
             onTap: () => Navigator.of(sheet).pop('swap'),
+          ),
+        if (setup != null)
+          SandRow(
+            title: h.load == _Load.pin ? 'This machine' : 'Weights',
+            value: setup.$1,
+            leading: SandIconDot(SandIcons.lift, color: c.sand, muted: true),
+            onTap: () => Navigator.of(sheet).pop('units'),
           ),
         SandRow(
           title: 'Remove',
@@ -741,6 +792,8 @@ class _SessionScreenState extends State<SessionScreen> {
         await _swap(h.group);
       case 'remove':
         await _remove(h.group);
+      case 'units':
+        await setup?.$2();
     }
   }
 
@@ -1045,8 +1098,8 @@ class _SessionScreenState extends State<SessionScreen> {
       lastLine = h.timed
           ? 'Last time ${last.map((r) => '${r.seconds ?? 0} s').join(' · ')}'
           : kgs.length == 1 && last.first.kg != null
-          ? 'Last time ${_kgText(last.first.kg!)} kg × $reps'
-          : 'Last time ${last.map((r) => '${r.kg == null ? '' : '${_kgText(r.kg!)}×'}${r.reps ?? r.seconds ?? 0}').join(' · ')}';
+          ? 'Last time ${_u.words(last.first.kg!)} × $reps'
+          : 'Last time ${last.map((r) => '${r.kg == null ? '' : '${_u.text(r.kg!)}×'}${r.reps ?? r.seconds ?? 0}').join(' · ')}';
     }
 
     // Target and last-time chips.
@@ -1056,8 +1109,8 @@ class _SessionScreenState extends State<SessionScreen> {
       targetChip = d.abs() < 1e-6
           ? const TargetChip(tone: LiftChipTone.good, text: '✓ On target')
           : d > 0
-          ? TargetChip(tone: LiftChipTone.over, text: '+${_kgText(d)} kg over target')
-          : TargetChip(tone: LiftChipTone.outline, text: 'Load target ${_kgText(targetKg)} kg', onTap: () => _setLoad(h.group, targetKg));
+          ? TargetChip(tone: LiftChipTone.over, text: '+${_u.words(d)} over target')
+          : TargetChip(tone: LiftChipTone.outline, text: 'Load target ${_u.words(targetKg)}', onTap: () => _setLoad(h.group, targetKg));
     }
     Widget? lastChip;
     if (h.strength && kg != null) {
@@ -1066,10 +1119,10 @@ class _SessionScreenState extends State<SessionScreen> {
       } else {
         final d = kg - lastRow!.kg!;
         lastChip = d > 1e-6
-            ? TargetChip(tone: LiftChipTone.good, text: '+${_kgText(d)} kg on last time')
+            ? TargetChip(tone: LiftChipTone.good, text: '+${_u.words(d)} on last time')
             : d.abs() <= 1e-6
             ? const TargetChip(tone: LiftChipTone.neutral, text: 'Same weight as last time')
-            : TargetChip(tone: LiftChipTone.neutral, text: '${_kgText(-d)} kg under last time');
+            : TargetChip(tone: LiftChipTone.neutral, text: '${_u.words(-d)} under last time');
       }
     }
 
@@ -1080,8 +1133,8 @@ class _SessionScreenState extends State<SessionScreen> {
       heroText = '${row?.seconds ?? 0}';
       unit = 's to hold';
     } else if (h.strength && kg != null) {
-      heroText = _kgText(kg);
-      unit = h.load == _Load.dumbbell ? 'kg each' : 'kg';
+      heroText = _u.text(kg);
+      unit = h.load == _Load.dumbbell ? '${_u.label} each' : _u.label;
     } else if (h.strength) {
       heroText = '${row?.reps ?? 0}';
       unit = 'reps';
@@ -1271,9 +1324,58 @@ class _SessionScreenState extends State<SessionScreen> {
   }
 
   /// §3: the load, drawn from the equipment.
+  /// The machine an exercise is on, here; null when it is not a machine.
+  MachineAt? _machineAt(Exercise? ex, String? id) =>
+      id == null || ex == null || _loadOf(ex) != _Load.pin ? null : MachineAt(id, place: _place, cable: ex.equipment == 'cable');
+
+  /// The stack to draw: the machine's own, or finer steps for something
+  /// unknown that carries a weight, so any load fits.
+  MachineStack _stackFor(Exercise? ex, String? id) {
+    final at = _machineAt(ex, id);
+    return at == null ? (step: _u.usualStack.step / 2, addOn: 0.0) : _u.stackOf(at);
+  }
+
+  /// What sets this card's equipment up, and its short line; null when there
+  /// is nothing to set (bodyweight, or something unknown).
+  (String, Future<void> Function())? _setup(_Hand h) {
+    final u = _u;
+    final at = _machineAt(h.exercise, h.exerciseId);
+    final (String, Future<void> Function())? out = switch (h.load) {
+      _Load.bar => (liftUnitsValue(u, FreeWeight.bar), () => showLiftUnits(context, only: FreeWeight.bar)),
+      _Load.dumbbell => (liftUnitsValue(u, FreeWeight.dumbbell), () => showLiftUnits(context, only: FreeWeight.dumbbell)),
+      _Load.kettlebell => (liftUnitsValue(u, FreeWeight.kettlebell), () => showLiftUnits(context, only: FreeWeight.kettlebell)),
+      _Load.pin when at != null => (
+          '${u.label} · ${LiftUnits.number(u.stackOf(at).step)} ${u.label} plates',
+          () => showMachineStack(context, at: at, name: h.exercise!.name),
+        ),
+      _ => null,
+    };
+    if (out == null) return null;
+    return (
+      out.$1,
+      () async {
+        // A weight only shown (nothing set yet) is written first, so a new
+        // step never moves it.
+        if (h.row?.kg == null && h.kg != null) await _setLoad(h.group, h.kg!);
+        if (mounted) await out.$2();
+      },
+    );
+  }
+
+  /// Under the equipment only what changes the set itself (the add-on
+  /// plate, when this machine has one). Setup stays in the ⋯ menu.
+  Widget _under(List<Widget> chips) => chips.isEmpty
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(top: Gap.s8),
+          child: Wrap(alignment: WrapAlignment.center, spacing: Gap.s8, children: [for (final c in chips) IntrinsicWidth(child: c)]),
+        );
+
   Widget _picture(_Hand h) {
     final c = context.signal;
-    final kg = h.kg;
+    final u = _u;
+    final w = h.kg == null ? null : u.show(h.kg!);
+    Future<void> set(double v) => _setLoad(h.group, u.toKg(v));
     switch (h.load) {
       case _Load.bar:
         final per = h.perSide;
@@ -1283,28 +1385,32 @@ class _SessionScreenState extends State<SessionScreen> {
             BarLoad(
               bar: h.bar,
               perSide: per,
+              unit: u.label,
               onBarTap: () {
+                if (h.bar == 0) return;
                 final id = h.exerciseId ?? '';
-                final next = h.bar == 20 ? 15.0 : (h.bar == 15 ? 10.0 : 20.0);
+                final next = u.bars[(u.bars.indexOf(h.bar) + 1) % u.bars.length];
                 setState(() => _bars[id] = next);
                 final loaded = per.fold(0.0, (a, b) => a + b);
-                _setLoad(h.group, next + 2 * loaded);
+                set(next + 2 * loaded);
               },
               onTakeOff: () {
                 if (per.isEmpty) return;
                 // Off comes the outer plate, exactly as loaded.
                 final left = per.sublist(0, per.length - 1);
                 _loaded[h.group.first.position] = left;
-                _setLoad(h.group, h.bar + 2 * left.fold(0.0, (a, b) => a + b));
+                set(h.bar + 2 * left.fold(0.0, (a, b) => a + b));
               },
             ),
             const SizedBox(height: 8),
             PlateRack(
+              plates: u.plates,
+              unit: u.label,
               onAdd: (p) {
                 if (per.length >= 5) return;
                 final now = [...per, p];
                 _loaded[h.group.first.position] = now;
-                _setLoad(h.group, h.bar + 2 * now.fold(0.0, (a, b) => a + b));
+                set(h.bar + 2 * now.fold(0.0, (a, b) => a + b));
               },
             ),
           ],
@@ -1313,23 +1419,53 @@ class _SessionScreenState extends State<SessionScreen> {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            DumbbellPicture(kg: kg ?? kDumbbells.first),
+            DumbbellPicture(kg: w ?? u.dumbbells.first, unit: u.label),
             const SizedBox(height: 8),
-            WeightPicker(values: kDumbbells, value: kg ?? kDumbbells.first, shape: WeightShape.hex, onPick: (v) => _setLoad(h.group, v)),
+            WeightPicker(values: u.dumbbells, value: w ?? u.dumbbells.first, unit: u.label, shape: WeightShape.hex, onPick: set),
           ],
         );
       case _Load.kettlebell:
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            KettlebellPicture(kg: kg ?? kKettlebells.first),
+            KettlebellPicture(kg: w ?? u.kettlebells.first, unit: u.label),
             const SizedBox(height: 8),
-            WeightPicker(values: kKettlebells, value: kg ?? kKettlebells.first, shape: WeightShape.bell, onPick: (v) => _setLoad(h.group, v)),
+            WeightPicker(values: u.kettlebells, value: w ?? u.kettlebells.first, unit: u.label, shape: WeightShape.bell, onPick: set),
           ],
         );
       case _Load.pin:
-        final machine = h.exercise != null && _loadOf(h.exercise!.equipment) == _Load.pin;
-        return PinStack(step: machine ? 5 : 2.5, max: 150, value: kg ?? 5, onPick: (v) => _setLoad(h.group, v));
+        final st = _stackFor(h.exercise, h.exerciseId);
+        // The weight is a plate on the stack, or one plus the add-on.
+        bool onStack(double v) => v > 0 && ((v / st.step) - (v / st.step).round()).abs() < 1e-6;
+        final key = h.group.first.position;
+        final base = _addOnOn[key];
+        final addOnIn = w != null &&
+            st.addOn > 0 &&
+            (base != null ? (base + st.addOn - w).abs() < 1e-6 : !onStack(w) && onStack(w - st.addOn));
+        final pin = w == null ? st.step : (addOnIn ? double.parse((w - st.addOn).toStringAsFixed(2)) : w);
+        void pick(double v, {required bool addOn}) {
+          if (addOn) {
+            _addOnOn[key] = v;
+          } else {
+            _addOnOn.remove(key);
+          }
+          set(addOn ? v + st.addOn : v);
+        }
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PinStack(step: st.step, max: u.stackMax, value: pin, unit: u.label, onPick: (v) => pick(v, addOn: addOnIn)),
+            _under([
+              if (st.addOn > 0)
+                TargetChip(
+                  tone: addOnIn ? LiftChipTone.over : LiftChipTone.outline,
+                  text: '${addOnIn ? 'Add-on on' : 'Add-on'} · +${LiftUnits.number(st.addOn)} ${u.label}',
+                  onTap: () => pick(pin, addOn: !addOnIn),
+                ),
+            ]),
+          ],
+        );
       case _Load.none:
         return Container(
           height: 96,
@@ -1462,7 +1598,7 @@ class SessionSummaryScreen extends StatelessWidget {
             StatGrid([
               if (s0.rpe != null)
                 Stat('Session load', Quantity.of('${sessionLoad(s0.rpe!, mins).round()}', 'AU'), c.strain, note: 'effort × minutes'),
-              Stat('Volume', Quantity.of(volume(done).round().toString(), 'kg'), c.strain, note: '${done.length} working sets'),
+              Stat('Volume', Quantity.of(_u.show(volume(done)).round().toString(), _u.label), c.strain, note: '${done.length} working sets'),
               if (strap != null) Stat('Heart rate', Quantity.of('${strap.meanHr.round()}', 'bpm avg'), c.heart, note: 'from the strap'),
               if (strap != null) Stat('Load', Quantity.of(strap.load.toStringAsFixed(1), 'pts'), c.strain, note: 'heart-rate cost'),
               // No heart data for the session: said, never estimated (S5).
@@ -1483,9 +1619,9 @@ class SessionSummaryScreen extends StatelessWidget {
                 for (final p in prs)
                   SandRow(
                     title: sets.firstWhere((r) => r.exerciseId == p.exerciseId).title,
-                    value: '${p.kg % 1 == 0 ? p.kg.toStringAsFixed(0) : p.kg} kg × ${p.reps}',
+                    value: '${_u.words(p.kg)} × ${p.reps}',
                     valueColor: c.sand,
-                    valueNote: p.estimate == null ? null : 'e1RM ${p.estimate!.toStringAsFixed(1)} kg',
+                    valueNote: p.estimate == null ? null : 'e1RM ${_u.show(p.estimate!).toStringAsFixed(1)} ${_u.label}',
                   ),
               ]),
             ],
@@ -1502,7 +1638,7 @@ class SessionSummaryScreen extends StatelessWidget {
                     for (final r in g)
                       [
                         '${r.setIndex + 1}',
-                        r.kg == null ? '–' : '${r.kg} kg',
+                        r.kg == null ? '–' : _u.words(r.kg!),
                         r.reps == null ? '–' : '${r.reps}',
                         r.seconds == null ? '–' : '${(r.seconds! / 60).toStringAsFixed(1)} min',
                         r.done ? 'yes' : 'no',

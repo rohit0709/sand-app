@@ -7,6 +7,7 @@ import 'package:store/store.dart';
 import '../../data/clock.dart';
 import '../../data/database.dart';
 import '../../data/exercises.dart';
+import '../../data/lift_units.dart';
 import '../../data/performance_data.dart';
 import '../../data/training.dart';
 import '../../design/analytics.dart';
@@ -21,7 +22,11 @@ const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 
 DateTime _day(DateTime t) => DateTime(t.year, t.month, t.day);
 DateTime _monday(DateTime t) => _day(t).subtract(Duration(days: t.weekday - 1));
 String _date(DateTime t) => '${t.day} ${_months[t.month - 1]}';
-String _kg(double v) => v % 1 == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+/// [kg] in the weights unit, for reading: "62.5 kg", "135 lb".
+String _w(double kg) => liftUnits.value.words(kg);
+
+/// [kg] in the weights unit, whole: "140 kg", "310 lb".
+String _wr(double kg) => '${liftUnits.value.show(kg).round()} ${liftUnits.value.label}';
 String _n(double v) => v % 1 == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
 
 /// Muscles grouped into six body areas.
@@ -262,7 +267,7 @@ class _LiftingPageState extends State<LiftingPage> {
     }
 
     final parts = <String>[
-      if (p.stuck.isNotEmpty) '${p.stuck.first.name} has been stuck at ${p.stuck.first.current.round()} kg for ${p.stuck.first.trend.stuckWeeks} weeks.',
+      if (p.stuck.isNotEmpty) '${p.stuck.first.name} has been stuck at ${_wr(p.stuck.first.current)} for ${p.stuck.first.trend.stuckWeeks} weeks.',
       if (p.rising.isNotEmpty) '${names(p.rising)} ${p.rising.length == 1 ? 'is' : 'are'} still climbing.',
     ];
     return parts.isEmpty ? 'A steady stretch under the bar.' : parts.join(' ');
@@ -289,17 +294,17 @@ class _LiftRowTile extends StatelessWidget {
       note = 'stuck ${l.trend.stuckWeeks} wk';
       color = c.load;
     } else if (ch != null && ch.abs() >= 1) {
-      note = '${ch > 0 ? '↑' : '↓'} ${ch.abs().round()}${l.hadPr ? ' · PR' : ''}';
+      note = '${ch > 0 ? '↑' : '↓'} ${liftUnits.value.show(ch.abs()).round()}${l.hadPr ? ' · PR' : ''}';
       color = ch > 0 ? c.positive : c.textSecondary;
     } else {
       note = l.hadPr ? 'PR' : 'steady';
       color = l.hadPr ? c.positive : c.textTertiary;
     }
     final ex = lib.byId[l.id];
-    String current = '${l.current.round()} kg';
+    String current = _wr(l.current);
     if (ex?.equipment == 'body only') {
       final last = liftSessions(rows).lastOrNull?.top;
-      if (last != null && last.kg > 0) current = '+${_kg(last.kg)} kg × ${last.reps}';
+      if (last != null && last.kg > 0) current = '+${_w(last.kg)} × ${last.reps}';
     }
     return SandRow(
       title: l.name,
@@ -466,7 +471,7 @@ class _EveryExercise extends StatelessWidget {
             SandRow(
               title: name,
               subtitle: '${s.length} ${s.length == 1 ? 'session' : 'sessions'}${s.isEmpty ? '' : ', last ${_date(s.last.day)}'}',
-              value: s.lastOrNull?.estimate == null ? null : '${s.last.estimate!.round()} kg',
+              value: s.lastOrNull?.estimate == null ? null : _wr(s.last.estimate!),
               onTap: () => openPage(context, ExercisePage(exerciseId: id, name: name)),
             ),
         ]),

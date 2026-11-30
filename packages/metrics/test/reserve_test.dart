@@ -151,4 +151,54 @@ void main() {
       }
     });
   });
+
+  group('seeded from an imported history', () {
+    final nights = [for (var i = 0; i < _hrv.length; i++) _night(i)];
+    NightPhysiology shifted(NightPhysiology n, double dLn, double dHr, double dBr) =>
+        NightPhysiology(lnRmssd: n.lnRmssd! + dLn, restingHr: n.restingHr! + dHr, breathing: n.breathing! + dBr);
+
+    test('scores the first own night from imported ones', () {
+      final m = morningLevel(nights[30], const [], imported: nights.sublist(0, 30));
+      expect(m.score, isNotNull);
+      expect(m.importedNights, 30);
+      // Unshifted, it is the same as having those nights as SAND's own.
+      expect(m.score, closeTo(morningLevel(nights[30], nights.sublist(0, 30)).score!, 1e-9));
+    });
+
+    test('a constant offset between apps cancels once 3 own nights exist', () {
+      // The other app reads HRV 10 % higher, resting HR 2 bpm lower and
+      // breathing 1 /min higher than SAND on the same nights.
+      final other = [for (final n in nights.sublist(0, 34)) shifted(n, math.log(1.1), -2, 1)];
+      final own = nights.sublist(34, 37);
+      final seeded = morningLevel(nights[37], own, imported: other);
+      final truth = morningLevel(nights[37], nights.sublist(0, 37));
+      expect(seeded.importedNights, 27);
+      expect(seeded.baselineNights, 30);
+      expect(seeded.score, closeTo(truth.score!, 6));
+      // Without the shift the offset would read as a change.
+      final unshifted = morningLevel(nights[37], const [], imported: [...other.sublist(7), ...own]);
+      expect((unshifted.score! - truth.score!).abs(), greaterThan((seeded.score! - truth.score!).abs()));
+    });
+
+    test('own nights push imported ones out of the window', () {
+      final m = morningLevel(nights[37], nights.sublist(7, 37), imported: nights.sublist(0, 7));
+      expect(m.importedNights, 0);
+      expect(m.score, closeTo(morningLevel(nights[37], nights.sublist(7, 37)).score!, 1e-9));
+    });
+
+    test('carries the imported nights it kept, shifted to SAND\'s level', () {
+      final m = morningLevel(nights[12], nights.sublist(10, 12), imported: nights.sublist(0, 10));
+      expect(m.seed, hasLength(10));
+      expect(m.seed.first.restingHr, seedNights(nights.sublist(0, 10), nights.sublist(10, 12)).first.restingHr);
+      expect(morningLevel(nights[37], nights.sublist(7, 37), imported: nights.sublist(0, 7)).seed, isEmpty);
+    });
+
+    test('no import changes nothing', () {
+      expect(seedNights(const [], nights), isEmpty);
+      final a = morningLevel(nights.last, nights.sublist(0, 37));
+      final b = morningLevel(nights.last, nights.sublist(0, 37), imported: const []);
+      expect(b.score, a.score);
+      expect(b.importedNights, 0);
+    });
+  });
 }

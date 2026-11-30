@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show TableUpdateQuery, Value;
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 
 import 'package:metrics/metrics.dart';
@@ -11,6 +11,7 @@ import 'package:store/store.dart';
 import '../devices/phone_motion.dart';
 import '../today/today_model.dart';
 import 'clock.dart';
+import 'imported_nights.dart';
 import 'gaps.dart'
     show DayCoverage, NotCounted, dayCoverage, kDayFromHour, kDayMissingPartial, kMinScoredSleepSeconds, kNightGapMin, notCounted;
 import 'nightly.dart';
@@ -468,12 +469,22 @@ const int kRelearnNights = 14;
   return (earlier: earlier, toGo: older && measured < kRelearnNights ? kRelearnNights - measured : null);
 }
 
-MorningLevel _morning(List<StoredNight> nights, List<NightPhysiology> phys, int i) {
+/// [imported]: nights from a WHOOP or NOOP export, which fill the baseline
+/// while SAND's own nights are few (docs/features/switching-from-whoop-noop.md).
+MorningLevel _morning(List<StoredNight> nights, List<NightPhysiology> phys, int i, List<ImportedNight> imported) {
   final e = morningWindow(nights, phys, i);
-  final m = morningLevel(phys[i], e.earlier);
+  final seed = seedFor(imported, wake: nights[i].wake, firstWake: nights.first.wake, days: kNormalDays);
+  final m = morningLevel(phys[i], e.earlier, imported: seed);
   if (e.toGo == null) return m;
   return MorningLevel(
-      score: null, composite: null, zHrv: m.zHrv, zRestingHr: m.zRestingHr, zBreathing: m.zBreathing, baselineNights: m.baselineNights);
+      score: null,
+      composite: null,
+      zHrv: m.zHrv,
+      zRestingHr: m.zRestingHr,
+      zBreathing: m.zBreathing,
+      baselineNights: m.baselineNights,
+      importedNights: m.importedNights,
+      seed: m.seed);
 }
 
 /// [levels] by calendar day: the last [kNormalDays] days up to the last
@@ -658,8 +669,9 @@ Future<TankToday?> loadTank(AppDatabase db, DateTime now) async {
 
   // Morning level for every stored night, each against its own earlier nights.
   final phys = [for (final n in nights) _phys(n)];
-  final levels = <double?>[for (var i = 0; i < phys.length; i++) _morning(nights, phys, i).score];
-  final morning = _morning(nights, phys, phys.length - 1);
+  final imported = await importedNights(db);
+  final levels = <double?>[for (var i = 0; i < phys.length; i++) _morning(nights, phys, i, imported).score];
+  final morning = _morning(nights, phys, phys.length - 1, imported);
   final byDay = _byDay(nights, levels);
   final toGo = morningWindow(nights, phys, phys.length - 1).toGo;
   final recent = levels.length > 30 ? levels.sublist(levels.length - 30) : levels;
@@ -1058,6 +1070,8 @@ Stream<TodayNumbers> watchTank(AppDatabase db) {
   out = StreamController<TodayNumbers>(
     onListen: () {
       subs.add(db.watchRecentNights(limit: 1).listen((_) => unawaited(run())));
+      // An imported WHOOP or NOOP export can seed Reserve (switching-from-whoop-noop.md).
+      subs.add(db.tableUpdates(TableUpdateQuery.onTable(db.dailyCycles)).listen((_) => unawaited(run())));
       // New strap data: once the download goes quiet, not after every batch.
       subs.add(db.strapSaved.listen((_) {
         settle?.cancel();

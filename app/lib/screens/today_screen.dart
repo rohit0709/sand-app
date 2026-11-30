@@ -762,6 +762,14 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
               style: SandType.footnote.copyWith(color: c.textSecondary),
             ),
           ],
+          // Reserve seeded from a WHOOP or NOOP export (switching-from-whoop-noop.md).
+          if (!learning && t != null && t.morning.score != null && t.morning.importedNights > 0) ...[
+            const SizedBox(height: Gap.s12),
+            Text(
+              'Reserve uses ${t.morning.importedNights} ${t.morning.importedNights == 1 ? 'night' : 'nights'} from your earlier app until SAND has measured its own.',
+              style: SandType.footnote.copyWith(color: c.textSecondary),
+            ),
+          ],
           if (t?.illness != null && t!.illness!.state != IllnessWatch.clear) ...[
             const SizedBox(height: Gap.s16),
             _IllnessNote(t.illness!.state, t.illness!.reasons),

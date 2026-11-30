@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:metrics/metrics.dart' show NutritionGoal;
+import 'package:metrics/metrics.dart' show NutritionGoal, kMorningBaselineNights;
 import 'package:path_provider/path_provider.dart';
 import 'package:store/store.dart';
 
@@ -10,6 +10,7 @@ import '../data/database.dart';
 import '../data/lift_units.dart';
 import '../data/openstrap_check.dart';
 import '../data/profile.dart';
+import '../data/tank.dart' show kNormalDays;
 import '../data/today_data.dart';
 import '../data/tonight.dart';
 import '../data/whoop_import.dart';
@@ -54,11 +55,17 @@ class _YouScreenState extends State<YouScreen> {
     final db = AppScope.dbOf(context);
     setState(() => _importing = true);
     try {
-      final r = await pickAndImportWhoopExport(db);
+      final r = await pickAndImportWhoopExport(db, appNow());
       if (r == null || !mounted) return;
-      SandToast.show(context, 'Saved ${r.counts.cycles} days and ${r.counts.workouts} workouts.');
+      final days = r.counts.cycles;
+      SandToast.show(
+        context,
+        r.recentNights > 0
+            ? 'Saved $days days. Reserve starts from your last ${r.recentNights.clamp(0, kMorningBaselineNights)} nights.'
+            : 'Saved $days days. They are over $kNormalDays days old, so Reserve learns from SAND\'s nights.',
+      );
     } catch (e) {
-      if (mounted) SandToast.show(context, 'Couldn\'t read those files. Pick the CSV files from the WHOOP export.');
+      if (mounted) SandToast.show(context, 'Couldn\'t read those files. Pick the WHOOP CSVs or NOOP\'s export zip.');
     } finally {
       if (mounted) setState(() => _importing = false);
     }
@@ -132,10 +139,10 @@ class _YouScreenState extends State<YouScreen> {
               final n = snap.data;
               final none = n == null || n.total == 0;
               return SandRow(
-                title: 'Your WHOOP export',
+                title: 'Bring your history',
                 subtitle: none
-                    ? 'For checking SAND\'s numbers. Never shown as yours.'
-                    : '${n.cycles} days. For checking SAND\'s numbers.',
+                    ? 'From WHOOP or NOOP: starts Reserve on your first morning.'
+                    : '${n.cycles} days from WHOOP or NOOP. Their own scores are never shown.',
                 value: _importing ? 'Reading…' : (none ? 'Add' : 'Update'),
                 valueColor: c.sand,
                 onTap: _importing ? null : _importWhoop,

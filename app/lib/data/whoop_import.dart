@@ -1,48 +1,47 @@
-import 'dart:convert';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:importers/importers.dart';
 import 'package:store/store.dart';
 
-/// Result of importing a WHOOP export, for display.
+import 'imported_nights.dart';
+import 'tank.dart' show kNormalDays;
+
+/// Result of importing a WHOOP or NOOP export, for display.
 class WhoopImportResult {
-  const WhoopImportResult(this.counts, this.skippedRows, this.unknownFiles);
+  const WhoopImportResult(this.counts, this.skippedRows, this.unknownFiles, this.recentNights);
 
   final ImportCounts counts;
   final int skippedRows;
   final List<String> unknownFiles;
+
+  /// Imported nights recent enough (within [kNormalDays]) to start Reserve.
+  final int recentNights;
 }
 
-/// Lets the user pick the CSV files from a WHOOP export and saves them.
-/// Returns null if the user cancelled.
-Future<WhoopImportResult?> pickAndImportWhoopExport(AppDatabase db) async {
+/// Lets the user pick a WHOOP export's CSV files, or NOOP's "Export CSV" zip,
+/// and saves them (docs/features/switching-from-whoop-noop.md). Returns null
+/// if the user cancelled; throws [FormatException] if nothing was an export.
+Future<WhoopImportResult?> pickAndImportWhoopExport(AppDatabase db, DateTime now) async {
   final picked = await FilePicker.pickFiles(
-    dialogTitle: 'Select the CSV files from your WHOOP export',
+    dialogTitle: 'Select your WHOOP export CSVs or NOOP\'s export zip',
     type: FileType.custom,
-    allowedExtensions: ['csv'],
+    allowedExtensions: ['csv', 'zip'],
   );
   if (picked.isEmpty) return null;
 
-  final texts = <WhoopFile, String>{};
-  final unknown = <String>[];
-  for (final f in picked) {
-    final bytes = await f.xFile.readAsBytes();
-    final text = utf8.decode(bytes, allowMalformed: true);
-    final kind = WhoopExportImporter.detect(text);
-    kind == null ? unknown.add(f.name) : texts[kind] = text;
-  }
+  final files = <String, List<int>>{
+    for (final f in picked) f.name: await f.xFile.readAsBytes(),
+  };
+  final found = readExportFiles(files);
+  if (found.isEmpty) throw const FormatException('no export files');
 
-  final export = const WhoopExportImporter().parse(
-    cyclesCsv: texts[WhoopFile.cycles],
-    sleepsCsv: texts[WhoopFile.sleeps],
-    workoutsCsv: texts[WhoopFile.workouts],
-    journalCsv: texts[WhoopFile.journal],
-  );
+  final export = found.parse();
   final counts = await db.saveAll(
     cycles: export.cycles,
     sleeps: export.sleeps,
     workouts: export.workouts,
     journal: export.journal,
   );
-  return WhoopImportResult(counts, export.skippedRows, unknown);
+  final since = now.millisecondsSinceEpoch ~/ 1000 - kNormalDays * 86400;
+  final recent = (await importedNights(db)).where((n) => n.wake >= since).length;
+  return WhoopImportResult(counts, export.skippedRows, found.unknown, recent);
 }

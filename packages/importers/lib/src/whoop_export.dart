@@ -24,14 +24,18 @@ class WhoopExport {
   final int skippedRows;
 }
 
-/// Reads the CSV files from a WHOOP data export.
+/// Reads the CSV files from a WHOOP data export, or from NOOP's "Export CSV"
+/// zip (the same four files, in UTC, with a Source column).
 ///
 /// Timestamps in the export are local wall-clock times plus a "Cycle timezone"
 /// column such as `UTC+05:30`; they are converted to exact instants here.
 class WhoopExportImporter {
   const WhoopExportImporter();
 
-  static const _source = DataSource.whoopExport;
+  /// NOOP's export adds a Source column; its own computed rows read
+  /// "noop (APPROXIMATE)". A WHOOP export has no such column.
+  static DataSource _source(Map<String, String> r) =>
+      (r['Source'] ?? '').trim().toLowerCase().startsWith('noop') ? DataSource.noopExport : DataSource.whoopExport;
 
   /// Identifies which export file a CSV is, from its header line.
   static WhoopFile? detect(String csvText) {
@@ -94,7 +98,7 @@ class WhoopExportImporter {
     if (start == null) return null;
     final wake = parseLocal(r['Wake onset'], offset);
     return DailyCycle(
-      source: _source,
+      source: _source(r),
       day: wake?.localDay ?? cycleDay(start),
       start: start,
       end: parseLocal(r['Cycle end time'], offset),
@@ -117,7 +121,7 @@ class WhoopExportImporter {
     final wake = parseLocal(r['Wake onset'], offset);
     if (onset == null || wake == null) return null;
     return SleepRecord(
-      source: _source,
+      source: _source(r),
       onset: onset,
       wake: wake,
       isNap: r['Nap']?.toLowerCase() == 'true',
@@ -143,7 +147,7 @@ class WhoopExportImporter {
     final end = parseLocal(r['Workout end time'], offset);
     if (start == null || end == null) return null;
     return WorkoutRecord(
-      source: _source,
+      source: _source(r),
       start: start,
       end: end,
       activityName: r['Activity name'] ?? 'Activity',
@@ -166,7 +170,7 @@ class WhoopExportImporter {
     if (start == null || question == null || question.isEmpty) return null;
     final notes = r['Notes'];
     return JournalAnswer(
-      source: _source,
+      source: _source(r),
       day: cycleDay(start),
       question: question,
       answeredYes: r['Answered yes']?.toLowerCase() == 'true',

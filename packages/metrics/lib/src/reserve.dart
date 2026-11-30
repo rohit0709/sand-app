@@ -42,6 +42,8 @@ class MorningLevel {
     required this.zRestingHr,
     required this.zBreathing,
     required this.baselineNights,
+    this.importedNights = 0,
+    this.seed = const [],
   });
 
   /// 0–100, or null while calibrating (fewer than [kMorningMinNights] earlier
@@ -52,8 +54,17 @@ class MorningLevel {
   final double? zRestingHr;
   final double? zBreathing;
 
-  /// Earlier nights the baseline rests on.
+  /// Earlier nights the baseline rests on, imported ones included.
   final int baselineNights;
+
+  /// How many of [baselineNights] came from another app's export
+  /// (docs/features/switching-from-whoop-noop.md). Above 0, the level is
+  /// seeded from earlier history.
+  final int importedNights;
+
+  /// The imported nights still in the window, oldest first, already shifted
+  /// to SAND's level ([seedNights]). Empty without an import.
+  final List<NightPhysiology> seed;
 
   bool get calibrating => score == null && baselineNights < kMorningMinNights;
 }
@@ -63,10 +74,18 @@ class MorningLevel {
 ///
 /// Composite = 0.6 z(ln RMSSD) − 0.3 z(resting HR) − 0.1 max(0, z(breathing)),
 /// each z against the earlier nights' mean and sample SD.
-MorningLevel morningLevel(NightPhysiology tonight, List<NightPhysiology> earlier) {
-  final window = earlier.length > kMorningBaselineNights
-      ? earlier.sublist(earlier.length - kMorningBaselineNights)
-      : earlier;
+///
+/// [imported]: nights from another app's export that came before SAND's own
+/// (oldest first). They fill the window ahead of [earlier], so each own night
+/// pushes one out; see [seedNights] for the level shift.
+MorningLevel morningLevel(NightPhysiology tonight, List<NightPhysiology> earlier,
+    {List<NightPhysiology> imported = const []}) {
+  final seed = seedNights(imported, earlier);
+  final all = [...seed, ...earlier];
+  final window = all.length > kMorningBaselineNights ? all.sublist(all.length - kMorningBaselineNights) : all;
+  final fromSeed = math.max(0, seed.length - (all.length - window.length));
+  final kept = window.take(fromSeed).toList();
+  final importedNights = kept.where((n) => n.lnRmssd != null && n.restingHr != null).length;
   double? z(double? v, Iterable<double?> history) {
     final h = history.whereType<double>().toList();
     if (v == null || h.length < kMorningMinNights) return null;
@@ -81,7 +100,8 @@ MorningLevel morningLevel(NightPhysiology tonight, List<NightPhysiology> earlier
   final zb = zbRaw == null ? 0.0 : math.max(0.0, zbRaw);
   final nights = window.where((n) => n.lnRmssd != null && n.restingHr != null).length;
   if (zh == null || zr == null) {
-    return MorningLevel(score: null, composite: null, zHrv: zh, zRestingHr: zr, zBreathing: zbRaw, baselineNights: nights);
+    return MorningLevel(
+        score: null, composite: null, zHrv: zh, zRestingHr: zr, zBreathing: zbRaw, baselineNights: nights, importedNights: importedNights, seed: kept);
   }
   final comp = 0.6 * zh - 0.3 * zr - 0.1 * zb;
   return MorningLevel(
@@ -91,7 +111,42 @@ MorningLevel morningLevel(NightPhysiology tonight, List<NightPhysiology> earlier
     zRestingHr: zr,
     zBreathing: zbRaw,
     baselineNights: nights,
+    importedNights: importedNights,
+    seed: kept,
   );
+}
+
+/// Shrinkage for the level shift: own nights that count as much as the prior
+/// "no offset". Chosen on a replay of 829 nights of WHOOP history from 145
+/// start dates, with simulated method offsets of none, small (HRV −10 %, resting
+/// HR +2) and large (HRV +30 %, resting HR −5): 8 was best or within 0.6 points
+/// of best on every night 1–14 (docs/features/switching-from-whoop-noop.md).
+const double kSeedShrinkNights = 8;
+
+/// [imported] nights shifted, signal by signal, toward the level of SAND's own
+/// [own] nights: by (median(own) − median(imported)) · n / (n + [kSeedShrinkNights]),
+/// n the own values of that signal. Another app measures HRV and breathing its
+/// own way, and only the person's z counts, so an offset between methods must
+/// not read as a change; but a few own nights are too noisy to take at face
+/// value, so the shift grows with them.
+List<NightPhysiology> seedNights(List<NightPhysiology> imported, List<NightPhysiology> own) {
+  if (imported.isEmpty) return const [];
+  double shift(double? Function(NightPhysiology) f) {
+    final o = own.map(f).whereType<double>().toList();
+    final i = imported.map(f).whereType<double>().toList();
+    if (o.isEmpty || i.isEmpty) return 0;
+    return (median(o) - median(i)) * o.length / (o.length + kSeedShrinkNights);
+  }
+
+  final dh = shift((n) => n.lnRmssd), dr = shift((n) => n.restingHr), db = shift((n) => n.breathing);
+  return [
+    for (final n in imported)
+      NightPhysiology(
+        lnRmssd: n.lnRmssd == null ? null : n.lnRmssd! + dh,
+        restingHr: n.restingHr == null ? null : n.restingHr! + dr,
+        breathing: n.breathing == null ? null : n.breathing! + db,
+      ),
+  ];
 }
 
 /// Composite → 0–100 by linear interpolation on the calibration curve.

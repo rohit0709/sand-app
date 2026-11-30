@@ -256,6 +256,8 @@ class RecoveryScreen extends StatelessWidget {
     final base = baselineOf(t.morningsByDay);
 
     return ReadingPage(
+      // Seeded from an earlier app's nights: an estimate until SAND has its own.
+      estimate: m.importedNights > 0,
       children: [
         ReadingHero(
           eyebrow: 'Overnight refill',
@@ -265,7 +267,8 @@ class RecoveryScreen extends StatelessWidget {
           verdict: Verdict.compare(score, earlier, better: Better.up),
           story: 'Refilled to ${score.round()}${Verdict.usualOf(earlier) == null ? '' : ' (your usual ${Verdict.usualOf(earlier)!.round()})'}: '
               'HRV ${words(m.zHrv)}, resting heart rate ${words(m.zRestingHr, lowerIsBetter: true)}'
-              '${zb != null && zb > 0.5 ? ', breathing raised' : ''}.',
+              '${zb != null && zb > 0.5 ? ', breathing raised' : ''}.'
+              '${m.importedNights > 0 ? ' Your normal still includes ${m.importedNights} ${m.importedNights == 1 ? 'night' : 'nights'} from your earlier app, so this is an estimate until SAND has measured its own.' : ''}',
         ),
         const SizedBox(height: Gap.s32),
         const SandSectionTitle('What moved it', top: 0),
@@ -300,6 +303,7 @@ class RecoveryScreen extends StatelessWidget {
             const SizedBox(height: Gap.s8),
             KeyValueTable([
               ('Baseline nights', '${m.baselineNights} (of 30)'),
+              if (m.importedNights > 0) ('From your earlier app', '${m.importedNights} of ${m.baselineNights}'),
               ('Scale', 'your historical 0–100'),
               ('Composite', '${sd(m.composite)} SD'),
               ('Morning score', score.toStringAsFixed(1)),

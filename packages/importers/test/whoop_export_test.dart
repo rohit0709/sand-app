@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:archive/archive.dart';
 
 import 'package:importers/importers.dart';
 import 'package:model/model.dart';
@@ -96,6 +99,52 @@ void main() {
       expect(j.last.question, 'Feeling sick, or ill?');
       expect(j.last.notes, 'sore throat, mild');
       expect(j.last.day, DateTime.utc(2026, 1, 3));
+    });
+  });
+
+  group('NOOP export', () {
+    // NOOP's "Export CSV": WHOOP's headers, UTC, and a trailing Source column.
+    const cycles = 'Cycle start time,Cycle end time,Cycle timezone,Recovery score %,Resting heart rate (bpm),'
+        'Heart rate variability (ms),Skin temp (celsius),Blood oxygen %,Day Strain,Energy burned (cal),'
+        'Max HR (bpm),Average HR (bpm),Sleep onset,Wake onset,Source\n'
+        '2026-11-01 22:00:00,2026-11-02 22:30:00,UTC+00:00,70,52,81,,,9.1,2300,160,70,2026-11-01 22:00:00,2026-11-02 06:00:00,whoop\n'
+        '2026-11-02 22:30:00,2026-11-03 22:00:00,UTC+00:00,,53,77,,,,,,,2026-11-02 22:30:00,2026-11-03 06:10:00,noop (APPROXIMATE)\n';
+
+    List<int> zipOf(Map<String, String> files) {
+      final a = Archive();
+      for (final MapEntry(:key, :value) in files.entries) {
+        a.add(ArchiveFile.bytes(key, utf8.encode(value)));
+      }
+      return ZipEncoder().encode(a);
+    }
+
+    test('tags NOOP-computed rows by the Source column', () {
+      final e = const WhoopExportImporter().parse(cyclesCsv: cycles);
+      expect(e.cycles.map((c) => c.source), [DataSource.whoopExport, DataSource.noopExport]);
+      expect(e.cycles.last.hrvMs, 77);
+      expect(e.cycles.last.day, DateTime.utc(2026, 11, 3));
+    });
+
+    test('reads the CSVs inside a zip and ignores the rest', () {
+      final zip = zipOf({
+        'physiological_cycles.csv': cycles,
+        'noop_metric_series.json': '{}',
+        '__MACOSX/._physiological_cycles.csv': 'junk',
+      });
+      final f = readExportFiles({'noop-export-2026-11-30.zip': zip});
+      expect(f.texts.keys, [WhoopFile.cycles]);
+      expect(f.unknown, isEmpty);
+      expect(f.parse().cycles, hasLength(2));
+    });
+
+    test('plain CSVs still work, and a stranger is reported', () {
+      final f = readExportFiles({
+        'physiological_cycles.csv': utf8.encode(cycles),
+        'notes.csv': utf8.encode('a,b\n1,2\n'),
+        'broken.zip': [1, 2, 3],
+      });
+      expect(f.texts.keys, [WhoopFile.cycles]);
+      expect(f.unknown, ['notes.csv', 'broken.zip']);
     });
   });
 

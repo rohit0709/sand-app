@@ -4,7 +4,7 @@
 # run at the same time, each with its own log.
 set -u
 root="$(cd "$(dirname "$0")/.." && pwd)"
-names=(analyze app-tests metrics-tests store-tests strap-tests)
+names=(analyze app-tests metrics-tests store-tests strap-tests importers-tests)
 logs=()
 pids=()
 step() { # name, dir, command...
@@ -50,6 +50,7 @@ step app-tests app app_tests
 step metrics-tests packages/metrics dart test
 step store-tests packages/store dart test
 step strap-tests packages/strap sh -c 'dart analyze --fatal-infos && dart test'
+step importers-tests packages/importers dart test
 fail=()
 for i in "${!names[@]}"; do
   if ! wait "${pids[$i]}"; then
@@ -59,4 +60,4 @@ for i in "${!names[@]}"; do
   fi
 done
 rm -f "${logs[@]}"
-if [ ${#fail[@]} -eq 0 ]; then echo "check: OK (analyze, app, metrics, store, strap)"; else echo "check: FAILED: ${fail[*]}"; exit 1; fi
+if [ ${#fail[@]} -eq 0 ]; then echo "check: OK (analyze, app, metrics, store, strap, importers)"; else echo "check: FAILED: ${fail[*]}"; exit 1; fi

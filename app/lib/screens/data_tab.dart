@@ -4,6 +4,7 @@ import 'package:store/store.dart';
 
 import '../data/clock.dart';
 import '../data/days.dart';
+import '../data/imported_days.dart';
 import '../data/lift_units.dart';
 import '../data/database.dart';
 import '../data/nightly.dart';
@@ -19,6 +20,7 @@ import '../design/signal.dart';
 import 'accuracy_screen.dart';
 import 'calendar_screen.dart';
 import 'explore_screen.dart';
+import 'imported_history_screen.dart';
 import 'night_metric_screen.dart';
 import 'profile_screen.dart';
 import 'gap_cards.dart' show GapSpans;
@@ -48,6 +50,8 @@ class _DataTabState extends State<DataTab> {
   String _sport = 'all';
   Future<PerformanceData>? _future;
   (int, int, int)? _key;
+  Stream<List<ImportedDay>>? _imports;
+  List<ImportedDay> _imported = const [];
 
   Future<PerformanceData> _load(AppDatabase db, int sessions) {
     final today = _dayOf(appNow());
@@ -66,7 +70,12 @@ class _DataTabState extends State<DataTab> {
     final db = AppScope.dbOf(context);
     final today = _dayOf(appNow());
     final from = today.subtract(Duration(days: _weeks * 7 - 1));
-    return StreamBuilder<List<TrainingSessionRow>>(
+    _imports ??= watchImportedDays(db);
+    return StreamBuilder<List<ImportedDay>>(
+      stream: _imports,
+      builder: (context, importSnap) {
+        _imported = importSnap.data ?? const [];
+        return StreamBuilder<List<TrainingSessionRow>>(
       stream: db.watchTrainingSessions(),
       builder: (context, snap) {
         final count = snap.data?.length ?? 0;
@@ -106,6 +115,8 @@ class _DataTabState extends State<DataTab> {
             );
           },
         );
+      },
+    );
       },
     );
   }
@@ -149,6 +160,12 @@ class _DataTabState extends State<DataTab> {
       const SandSectionTitle('More'),
       SandGroup(children: [
         SandRow(title: 'Any day or night', onTap: () => openPage(context, const CalendarScreen())),
+        if (_imported.isNotEmpty)
+          SandRow(
+            title: 'From your earlier app',
+            subtitle: '${_imported.length} nights from before SAND',
+            onTap: () => openPage(context, ImportedHistoryScreen(before: _sandFirst(days))),
+          ),
         SandRow(title: 'How accurate SAND is', onTap: () => openPage(context, const AccuracyScreen())),
       ]),
     ];
@@ -355,8 +372,48 @@ class _DataTabState extends State<DataTab> {
     final nightDates = dayEnd == null
         ? const <DateTime>[]
         : [for (var i = 0; i < hrv.length; i++) DateTime(dayEnd.year, dayEnd.month, dayEnd.day - (hrv.length - 1 - i))];
-    final lastHrv = hrv.lastWhere((v) => v != null, orElse: () => null);
-    final asleep = asleepDay.whereType<double>().toList();
+    // Days from an earlier app's export, before SAND's first, fill the
+    // start of the trend so it isn't empty on day one; the note says where
+    // they came from (docs/features/switching-from-whoop-noop.md).
+    // SAND's first measured night (the 60-day window starts with empty days).
+    DateTime? firstMeasured() {
+      for (var i = 0; i < nightDates.length; i++) {
+        if (hrv[i] != null || asleepDay[i] != null) return nightDates[i];
+      }
+      return _sandFirst(days);
+    }
+    final sandFirst = firstMeasured();
+    final early = [
+      for (final d in _imported)
+        if (!d.date.isBefore(p.from) && (sandFirst == null || d.date.isBefore(sandFirst))) d,
+    ];
+    String? earlyNote(double? Function(ImportedDay) pick) {
+      final k = early.where((d) => pick(d) != null).length;
+      if (k == 0) return null;
+      final app = early.every((d) => d.fromWhoop) ? 'WHOOP' : early.every((d) => !d.fromWhoop) ? 'NOOP' : 'WHOOP, NOOP';
+      return sandFirst == null ? 'All $k from $app' : '$k nights from $app';
+    }
+    // One value per day from the first imported day to SAND's last: the
+    // export's before SAND's first night, SAND's from then on.
+    final DateTime? joinFrom = early.isEmpty ? null : early.first.date;
+    final DateTime? joinTo = nightDates.isEmpty ? (early.isEmpty ? null : early.last.date) : nightDates.last;
+    final joinDates = joinFrom == null || joinTo == null
+        ? nightDates
+        : [for (var t = joinFrom; !t.isAfter(joinTo); t = DateTime(t.year, t.month, t.day + 1)) t];
+    List<double?> joined(List<double?> own, double? Function(ImportedDay) pick) {
+      if (joinFrom == null) return own;
+      final mine = {for (var i = 0; i < nightDates.length; i++) nightDates[i]: own[i]};
+      final theirs = {for (final d in early) d.date: pick(d)};
+      return [for (final t in joinDates) (sandFirst != null && !t.isBefore(sandFirst)) ? mine[t] : theirs[t]];
+    }
+    final hrvAll = joined(hrv, (d) => d.hrv);
+    final hrvDates = joinDates;
+    final asleepAll = joined(asleepDay, (d) => d.asleepHours);
+    final asleepDates = joinDates;
+    final hrvNote = earlyNote((d) => d.hrv);
+    final asleepNote = earlyNote((d) => d.asleepHours);
+    final lastHrv = hrvAll.lastWhere((v) => v != null, orElse: () => null);
+    final asleep = asleepAll.whereType<double>().toList();
     Widget trend(List<double?> v, Color color, (double, double)? normal) => nightDates.isEmpty
         ? TrendPicture(values: v, color: color, normal: normal)
         : GapSpans(
@@ -365,6 +422,10 @@ class _DataTabState extends State<DataTab> {
             min: const Duration(hours: 24),
             builder: (gaps) => TrendPicture(values: v, color: color, normal: normal, dates: nightDates, gaps: gaps),
           );
+    // With imported days the dates run past SAND's, and their gaps are the
+    // export's own: no strap gap hatching there.
+    Widget trendOn(List<double?> v, List<DateTime> dates, Color color, (double, double)? normal) =>
+        identical(dates, nightDates) ? trend(v, color, normal) : TrendPicture(values: v, color: color, normal: normal, dates: dates);
     final weight = profile.value.weightKg;
     String hm(double h) => '${h.floor()} h ${((h - h.floor()) * 60).round().toString().padLeft(2, '0')} m';
     return [
@@ -411,7 +472,8 @@ class _DataTabState extends State<DataTab> {
           color: c.recovery,
           value: lastHrv.round().toString(),
           unit: 'ms',
-          picture: hrv.whereType<double>().length >= 2 ? trend(hrv, c.recovery, normalOf(hrv)) : null,
+          picture: hrvAll.whereType<double>().length >= 2 ? trendOn(hrvAll, hrvDates, c.recovery, normalOf(hrvAll)) : null,
+          note: hrvNote,
           onTap: nights.isEmpty ? null : () => openPage(context, LiveReading((d) => NightMetricScreen(metric: NightMetric.hrv, nights: d.picture?.recent ?? nights))),
         ),
         if (asleep.isNotEmpty)
@@ -419,11 +481,16 @@ class _DataTabState extends State<DataTab> {
           title: 'Asleep',
           color: c.sleep,
           value: hm(asleep.last),
-          picture: asleep.length >= 2 ? trend(asleepDay, c.sleep, normalOf(asleepDay)) : null,
+          picture: asleep.length >= 2 ? trendOn(asleepAll, asleepDates, c.sleep, normalOf(asleepAll)) : null,
+          note: asleepNote,
         ),
       ]),
     ];
   }
+
+  /// SAND's first stored day, or null before it has one.
+  DateTime? _sandFirst(List<StoredDay> days) =>
+      days.isEmpty ? null : days.map((d) => d.date).reduce((a, b) => a.isBefore(b) ? a : b);
 
   /// "The N weeks Bench stalled are the N weeks Load rose and Reserve fell."
   /// Only when a lift is stuck and both moved against the N weeks before.

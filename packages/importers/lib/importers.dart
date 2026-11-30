@@ -3,3 +3,4 @@ library;
 
 export 'src/csv.dart' show parseCsv;
 export 'src/whoop_export.dart';
+export 'src/export_files.dart';

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:metrics/metrics.dart' show NightPhysiology;
 
 import 'package:store/store.dart' show DayNoteRow, NoteFor, dayKey;
 
@@ -326,13 +327,19 @@ class _SleepCards {
     final score = t.morning.score;
     final byDay = t.morningsByDay;
     final earlier = byDay.length > 1 ? byDay.sublist(0, byDay.length - 1) : const <double?>[];
+    // Seeded from an earlier app before SAND has refills of its own to
+    // compare with: say it's an estimate, not "learning".
+    final seeded = score != null && normalOf(earlier) == null && t.morning.importedNights > 0;
     return DashCard(
       title: 'Overnight refill',
       color: c.recovery,
       value: score == null ? '—' : '${score.round()}',
       shared: score == null ? null : 'overnight-refill',
       picture: TrendPicture(values: t.mornings, color: c.recovery, normal: normalOf(earlier)),
-      status: DashStatus.of(score, normalOf(earlier), have: t.morning.baselineNights, better: DashBetter.up),
+      // The band is of earlier refills, so it counts those (not Reserve's baseline nights,
+      // which an imported export fills from day one).
+      status: seeded ? null : DashStatus.of(score, normalOf(earlier), have: earlier.whereType<double>().length, better: DashBetter.up),
+      note: seeded ? 'Estimate from your earlier app' : null,
       // A night under 3 h has no refill but is not "learning" (S2).
       learning: score == null && t.night.asleep >= kMinScoredSleepSeconds ? (t.morning.baselineNights, 7) : null,
       onTap: () => openPage(context, LiveReading((d) => RecoveryScreen(tank: d.tank ?? t))),
@@ -429,12 +436,31 @@ class _SleepCards {
         NightMetric.hrDip => x.hrDip,
       };
 
+  /// An imported night's value for [m], already at SAND's level.
+  static double? _s(NightPhysiology x, NightMetric m) => switch (m) {
+        NightMetric.hrv => x.lnRmssd == null ? null : math.exp(x.lnRmssd!),
+        NightMetric.restingHr => x.restingHr,
+        NightMetric.breathing => x.breathing,
+        _ => null,
+      };
+
+  static List<double?> _tail(List<double?> v) => v.length > 14 ? v.sublist(v.length - 14) : v;
+
   static double _step(int dp) => dp == 0 ? 1 : 0.1;
 
   List<Widget> body() {
     Widget card(NightMetric m, String title, Color color, String unit, int dp, {DashBetter better = DashBetter.neither}) {
       final v = _v(n, m);
-      final base = baselineOf(pic.byDay((x) => _v(x, m)));
+      // Before SAND has its own nights, the nights Reserve took from an
+      // earlier app's export fill the normal, labelled as such
+      // (docs/features/switching-from-whoop-noop.md, "Imported history").
+      final seeded = n.wake == pic.last.wake
+          ? [for (final s in tank?.morning.seed ?? const <NightPhysiology>[]) _s(s, m)].whereType<double>().toList()
+          : const <double>[];
+      // With history, the empty calendar days before SAND's first night
+      // would push it out of the 30-value window: count measured nights only.
+      final own = pic.byDay((x) => _v(x, m));
+      final base = baselineOf(seeded.isEmpty ? own : [...seeded, ...own.whereType<double>()]);
       final normal = base.normal;
       final mid = base.usual;
       final skin = m == NightMetric.skinTemp;
@@ -454,9 +480,9 @@ class _SleepCards {
         color: color,
         value: value,
         unit: unit,
-        picture: TrendPicture(values: [for (final x in _last14) _v(x, m)], color: color, normal: normal),
-        status: DashStatus.of(v, normal, have: _earlier.where((x) => _v(x, m) != null).length, better: better, step: _step(dp)),
-        note: delta,
+        picture: TrendPicture(values: _tail([...seeded, for (final x in _last14) _v(x, m)]), color: color, normal: normal),
+        status: DashStatus.of(v, normal, have: seeded.length + _earlier.where((x) => _v(x, m) != null).length, better: better, step: _step(dp)),
+        note: seeded.isEmpty ? delta : '${seeded.length} from your earlier app',
         onTap: () => _open((p) => NightMetricScreen(metric: m, nights: p.recent)),
       );
     }

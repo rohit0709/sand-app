@@ -21,7 +21,17 @@
         "https://raw.githubusercontent.com/rohit0709/sand-app/main/.github/assets/screen-sleep.png",
         "https://raw.githubusercontent.com/rohit0709/sand-app/main/.github/assets/screen-hrv.png"
       ],
-      "versions": [],
+      "versions": [
+        {
+          "version": "0.2.0",
+          "buildVersion": "684",
+          "date": "2026-12-01",
+          "localizedDescription": "Weights in kg or lb with your gym's steps; bring your history from WHOOP or NOOP; install and update with SideStore.",
+          "downloadURL": "https://github.com/rohit0709/sand-app/releases/download/v0.2.0/SAND-0.2.0.ipa",
+          "size": 15273137,
+          "minOSVersion": "17.0"
+        }
+      ],
       "appPermissions": {
         "entitlements": [
           "com.apple.security.application-groups"

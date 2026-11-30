@@ -47,14 +47,33 @@ SAND is young. Expect rough edges, and treat every number as an estimate until i
 Found something wrong? See [Feedback](#feedback).
 
 ## Install it on your iPhone
-There is no App Store or TestFlight version yet, so for now you build it yourself. It takes about 30 minutes the first time, and a free Apple ID is enough.
+SAND isn't on the App Store. Install the ready-made app with SideStore (no Mac needed after setup), or build it yourself. Both are free.
 
-### What you need
+### The ready-made app
+1. **Set up [SideStore](https://sidestore.io)** with your Apple ID (its guide takes about 15 minutes, once). [AltStore](https://altstore.io) works the same way.
+2. **Add the SAND source:** in SideStore, open Sources, tap +, and paste:
+   ```
+   https://raw.githubusercontent.com/rohit0709/sand-app/main/apps.json
+   ```
+3. **Install SAND** from that source. SideStore shows an update whenever a new version is out.
+
+Prefer another signing service? Each [release](https://github.com/rohit0709/sand-app/releases) has the `SAND-x.y.z.ipa` file.
+
+### Keeping your data when you update
+- **Update over the installed app. Never delete it first:** deleting SAND deletes everything it has stored.
+- **Stay with one way of installing.** Updates keep your data only when they come signed by the same Apple ID or service as before. Switching (say, from a signing service to SideStore) installs a fresh, empty SAND.
+- **Keep the app ID as it is** if your signing service offers to change it.
+- **Before a big update,** You › Export everything saves a copy of all your data.
+
+### Or build it yourself
+It takes about 30 minutes the first time, and a free Apple ID is enough.
+
+#### What you need
 - A Mac with [Xcode](https://apps.apple.com/app/xcode/id497799835) (open it once after installing so it finishes setting up).
 - [Flutter](https://docs.flutter.dev/get-started/install/macos/mobile-ios) 3.47 or later. `flutter doctor` should show no problems for iOS.
 - An iPhone and its cable, and a WHOOP 4.0 or 5.0 strap.
 
-### Build and install
+#### Build and install
 1. **Download the code:**
    ```bash
    git clone https://github.com/rohit0709/sand-app.git
@@ -82,8 +101,8 @@ There is no App Store or TestFlight version yet, so for now you build it yoursel
 3. **Wear it tonight.** Sleep, Reserve and the rest appear after your first night. Some numbers say they are still learning; they settle over about two weeks.
 
 ### Keeping it running
-- With a free Apple ID, apps you build yourself stop opening after **7 days**. Plug in the iPhone and run `flutter run --release` again to renew it. **Don't delete the app first**: deleting it deletes your data, and reinstalling over it keeps everything.
-- To update to the newest version, run `git pull` in the `sand-app` folder, then step 5 again.
+- With a free Apple ID, the app stops opening after **7 days** until it is signed again. SideStore renews it by itself over Wi-Fi; if you built it, plug in the iPhone and run `flutter run --release` again. Your data stays either way.
+- To update a build of your own, run `git pull` in the `sand-app` folder, then step 5 again.
 
 ### If something goes wrong
 - **"Failed to register bundle identifier" in Xcode:** that ID is taken. Pick a different one in step 2 (run `git checkout app/ios` first to start over).

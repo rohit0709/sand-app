@@ -1,0 +1,39 @@
+{
+  "name": "SAND",
+  "identifier": "io.github.rohit0709.sand",
+  "subtitle": "Open, on-device health engine for a WHOOP strap.",
+  "website": "https://github.com/rohit0709/sand-app",
+  "sourceURL": "https://raw.githubusercontent.com/rohit0709/sand-app/main/apps.json",
+  "iconURL": "https://raw.githubusercontent.com/rohit0709/sand-app/main/.github/assets/icon.png",
+  "tintColor": "#8A8F98",
+  "apps": [
+    {
+      "name": "SAND",
+      "bundleIdentifier": "dev.trainingos.trainingOs",
+      "developerName": "rohit0709",
+      "subtitle": "Sleep · Activity · Nutrition · Data",
+      "localizedDescription": "Reads a WHOOP 4.0 or 5.0 strap over Bluetooth and works everything out on your phone. Early beta. Update over the installed app to keep your data; deleting the app deletes it.",
+      "iconURL": "https://raw.githubusercontent.com/rohit0709/sand-app/main/.github/assets/icon.png",
+      "tintColor": "#8A8F98",
+      "category": "health",
+      "screenshots": [
+        "https://raw.githubusercontent.com/rohit0709/sand-app/main/.github/assets/screen-today.png",
+        "https://raw.githubusercontent.com/rohit0709/sand-app/main/.github/assets/screen-sleep.png",
+        "https://raw.githubusercontent.com/rohit0709/sand-app/main/.github/assets/screen-hrv.png"
+      ],
+      "versions": [],
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.security.application-groups"
+        ],
+        "privacy": {
+          "NSBluetoothAlwaysUsageDescription": "SAND connects to your heart-rate strap over Bluetooth to read live heart rate.",
+          "NSLocationWhenInUseUsageDescription": "SAND uses the places you spend time at, like your gym, academy or pool, to recognise what each activity was, and your rough location to draw the real sun and moon on Today. It stays on your phone.",
+          "NSLocationAlwaysAndWhenInUseUsageDescription": "SAND notes the places you visit in the background, using iOS's low-power visit detection, so a workout at your gym or academy is recognised without asking. Places stay on your phone.",
+          "NSMotionUsageDescription": "SAND counts your steps and recognises walking, running, cycling and travel by vehicle, so commutes are not counted as training."
+        }
+      }
+    }
+  ],
+  "news": []
+}
